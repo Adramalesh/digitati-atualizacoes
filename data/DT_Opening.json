@@ -1,0 +1,644 @@
+{
+  "bpm": 161.5,
+  "end": 87.6,
+  "leave": 88.3,
+  "background": "BG_F",
+  "cast": [
+    {
+      "tamer": 1,
+      "tag": "Aspirante a Agente",
+      "color": "#ffa95c",
+      "partners": null,
+      "revealSwitch": 0
+    },
+    {
+      "tamer": 3,
+      "tag": "Tenente da God's Army",
+      "color": "#b38aff",
+      "partners": null,
+      "revealSwitch": 110
+    },
+    {
+      "tamer": 8,
+      "tag": "Agente de Dynasmon",
+      "color": "#e6edf6",
+      "partners": null,
+      "revealSwitch": 0
+    },
+    {
+      "tamer": 10,
+      "tag": "Caçadora de Recompensas",
+      "color": "#ff6482",
+      "partners": null,
+      "revealSwitch": 0
+    },
+    {
+      "tamer": 13,
+      "tag": "",
+      "color": "#6e9bff",
+      "partners": [
+        [
+          14
+        ],
+        [
+          15
+        ]
+      ],
+      "revealSwitch": 272
+    }
+  ],
+  "people": [
+    {
+      "name": "NAGISA",
+      "face": "Nagisa",
+      "index": 0,
+      "color": "#7dd3ff"
+    },
+    {
+      "name": "NAGAMASA",
+      "face": "Nagamasa",
+      "index": 0,
+      "color": "#ffc440"
+    },
+    {
+      "name": "???",
+      "face": "D",
+      "index": 0,
+      "color": "#ff7a7a"
+    },
+    {
+      "name": "ICHIBARA",
+      "face": "Ichibara",
+      "index": 0,
+      "color": "#7dff9e"
+    },
+    {
+      "name": "KADHIJA",
+      "face": "Kadhija",
+      "index": 0,
+      "color": "#4fd8ff"
+    },
+    {
+      "name": "CHAO MI",
+      "face": "Chao Mi",
+      "index": 0,
+      "color": "#ff0000"
+    }
+  ],
+  "saints": [
+    {
+      "face": "Yueying",
+      "index": 0,
+      "switchId": 665
+    },
+    {
+      "face": "Kassandra",
+      "index": 0,
+      "switchId": 1403
+    },
+    {
+      "face": "Roxane",
+      "index": 0,
+      "switchId": 1403
+    },
+    {
+      "face": "Sabrina",
+      "index": 0,
+      "switchId": 668
+    },
+    {
+      "face": "Chitanda",
+      "index": 0,
+      "switchId": 668
+    },
+    {
+      "face": "Beatrix",
+      "index": 0,
+      "switchId": 5000
+    },
+    {
+      "face": "Brigitte",
+      "index": 0,
+      "switchId": 1604
+    },
+    {
+      "face": "Hadiya",
+      "index": 0,
+      "switchId": 5000
+    },
+    {
+      "face": "Shimazu",
+      "index": 5,
+      "switchId": 110
+    },
+    {
+      "face": "Elizabeth",
+      "index": 0,
+      "switchId": 348
+    }
+  ],
+  "demons": [
+    {
+      "face": "Demon Lords",
+      "index": 0
+    },
+    {
+      "face": "Demon Lords",
+      "index": 1
+    },
+    {
+      "face": "Demon Lords",
+      "index": 2
+    },
+    {
+      "face": "Demon Lords",
+      "index": 3
+    },
+    {
+      "face": "Demon Lords",
+      "index": 4
+    },
+    {
+      "face": "Demon Lords",
+      "index": 5
+    },
+    {
+      "face": "Beelzebumon",
+      "index": 0
+    }
+  ],
+  "scenes": [
+    {
+      "at": 0,
+      "type": "boot",
+      "clip": "",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 1,
+      "type": "clip",
+      "clip": "DT_Op_Senji1",
+      "cast": 0,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "zoom"
+      ]
+    },
+    {
+      "at": 3.68,
+      "type": "clip",
+      "clip": "DT_Op_Senji2",
+      "cast": 0,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "letterbox",
+        "slow"
+      ]
+    },
+    {
+      "at": 10,
+      "type": "clip",
+      "clip": "DT_Op_SenjiTumulo",
+      "cast": 0,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "funeral",
+        "letterbox",
+        "zoom",
+        "slow"
+      ]
+    },
+    {
+      "at": 14.6,
+      "type": "pair",
+      "clip": "",
+      "cast": 0,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 17.32,
+      "type": "pair",
+      "clip": "",
+      "cast": 1,
+      "mirror": true,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 19.81,
+      "type": "pair",
+      "clip": "",
+      "cast": 2,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 21.3,
+      "type": "pair",
+      "clip": "",
+      "cast": 3,
+      "mirror": true,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 22.78,
+      "type": "pair",
+      "clip": "",
+      "cast": 4,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 24.97,
+      "type": "clip",
+      "clip": "DT_Op_Shimazu1",
+      "cast": 1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 28.37,
+      "type": "clip",
+      "clip": "DT_Op_ChefeMinotaurmon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 30.77,
+      "type": "clip",
+      "clip": "DT_Op_ChefeFlymon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 33.17,
+      "type": "clip",
+      "clip": "DT_Op_BatalhaCaverna",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 34.37,
+      "type": "clip",
+      "clip": "DT_Op_Hyokomon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "funeral"
+      ]
+    },
+    {
+      "at": 35.43,
+      "type": "clip",
+      "clip": "DT_Op_ChefeSaberdramon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "vignette"
+      ]
+    },
+    {
+      "at": 37.83,
+      "type": "clip",
+      "clip": "DT_Op_Shurimon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 38.39,
+      "type": "clip",
+      "clip": "DT_Op_Deserto",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 39.25,
+      "type": "clip",
+      "clip": "DT_Op_ShimazuSenji",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 41.68,
+      "type": "clip",
+      "clip": "DT_Op_Shimazu4",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 47.1,
+      "type": "demons",
+      "clip": "",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 55.96,
+      "type": "saints",
+      "clip": "DT_Op_Licht1",
+      "cast": 2,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 59.4,
+      "type": "clip",
+      "clip": "DT_Op_Shimazu2",
+      "cast": 2,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 62.8,
+      "type": "clip",
+      "clip": "DT_Op_Licht3",
+      "cast": 2,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 64,
+      "type": "clip",
+      "clip": "DT_Op_Nimo1",
+      "cast": 3,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 65.97,
+      "type": "clip",
+      "clip": "DT_Op_NimoShimazu",
+      "cast": 3,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 67.93,
+      "type": "clip",
+      "clip": "DT_Op_Nimo3",
+      "cast": 3,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 69.9,
+      "type": "people",
+      "clip": "",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    },
+    {
+      "at": 73.64,
+      "type": "clip",
+      "clip": "DT_Op_Shimazu3",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "glitch",
+        "redalert"
+      ]
+    },
+    {
+      "at": 77.04,
+      "type": "clip",
+      "clip": "DT_Op_Lilithmon",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": [
+        "zoom",
+        "vignette"
+      ]
+    },
+    {
+      "at": 80.57,
+      "type": "title",
+      "clip": "",
+      "cast": -1,
+      "mirror": false,
+      "line": 0,
+      "fx": []
+    }
+  ],
+  "flashes": [
+    {
+      "at": 1.04,
+      "power": 0.5,
+      "dur": 0.4,
+      "red": false
+    },
+    {
+      "at": 14.06,
+      "power": 1,
+      "dur": 0.8,
+      "red": false
+    },
+    {
+      "at": 17.32,
+      "power": 0.5,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 19.81,
+      "power": 0.5,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 21.3,
+      "power": 0.5,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 22.78,
+      "power": 0.5,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 30.77,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 30.77,
+      "power": 0.5,
+      "dur": 0.4,
+      "red": false
+    },
+    {
+      "at": 33.17,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 35.43,
+      "power": 0.8,
+      "dur": 0.5,
+      "red": false
+    },
+    {
+      "at": 37.83,
+      "power": 0.3,
+      "dur": 0.5,
+      "red": false
+    },
+    {
+      "at": 38.39,
+      "power": 0.7,
+      "dur": 0.5,
+      "red": true
+    },
+    {
+      "at": 38.6,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 58.1,
+      "power": 0.9,
+      "dur": 0.6,
+      "red": false
+    },
+    {
+      "at": 61.44,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 62.8,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 64,
+      "power": 0.5,
+      "dur": 0.4,
+      "red": false
+    },
+    {
+      "at": 65.97,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 67.93,
+      "power": 0.4,
+      "dur": 0.3,
+      "red": false
+    },
+    {
+      "at": 69.9,
+      "power": 0.6,
+      "dur": 0.4,
+      "red": false
+    },
+    {
+      "at": 70.64,
+      "power": 0.3,
+      "dur": 0.2,
+      "red": false
+    },
+    {
+      "at": 71.39,
+      "power": 0.3,
+      "dur": 0.2,
+      "red": false
+    },
+    {
+      "at": 72.13,
+      "power": 0.3,
+      "dur": 0.2,
+      "red": false
+    },
+    {
+      "at": 72.87,
+      "power": 0.7,
+      "dur": 0.5,
+      "red": false
+    },
+    {
+      "at": 75.9,
+      "power": 0.6,
+      "dur": 0.4,
+      "red": false
+    },
+    {
+      "at": 81.8,
+      "power": 0.8,
+      "dur": 0.6,
+      "red": false
+    }
+  ],
+  "ramps": [
+    {
+      "from": 13.06,
+      "to": 14.63,
+      "power": 1
+    }
+  ],
+  "shakes": [
+    {
+      "at": 35.43,
+      "power": 8,
+      "dur": 0.4
+    },
+    {
+      "at": 58.1,
+      "power": 8,
+      "dur": 0.4
+    },
+    {
+      "at": 81.8,
+      "power": 10,
+      "dur": 0.5
+    }
+  ]
+}
