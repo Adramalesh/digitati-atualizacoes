@@ -2697,7 +2697,7 @@
         bmp.fontSize = 13;
         bmp.textColor = UI.ACCENT;
         bmp.drawText('D-TERMINAL OS', 34, 0, 160, bmp.height);
-        bmp.fontSize = 14;
+        fitFont(bmp, text, bmp.width - 170, 14, 11);
         bmp.textColor = UI.MUTED;
         bmp.drawText(text, 150, 0, bmp.width - 170, bmp.height, 'center');
     }
@@ -2849,13 +2849,19 @@
             this.addWindow(this._slotWindow);
             addSlide(this, this._slotWindow, -40, 6);
 
-            var colY = L.list.y + SLOTS_PANEL_H + GAP;
+            var filterY = L.list.y + SLOTS_PANEL_H + GAP;
+            var colY = filterY + FILTER_PANEL_H + GAP;
             var cr = skinRect({ x: L.list.x, y: colY, w: L.list.w, h: L.list.y + L.list.h - colY });
             this._collectionWindow = new Window_DTCardCollection(cr.x, cr.y, cr.w, cr.h);
             this._collectionWindow.setHandler('ok', this.onItemOk.bind(this));
             this._collectionWindow.setHandler('cancel', this.onItemCancel.bind(this));
             this.addWindow(this._collectionWindow);
             addSlide(this, this._collectionWindow, -40, 8);
+
+            var fr = skinRect({ x: L.list.x, y: filterY, w: L.list.w, h: FILTER_PANEL_H });
+            this._filterWindow = new Window_DTCardFilter(fr.x, fr.y, fr.w, fr.h, this._collectionWindow);
+            this.addWindow(this._filterWindow);
+            addSlide(this, this._filterWindow, -40, 7);
 
             this._detailWindow = new Window_DTCardDetail(p.x, p.y, p.w, p.h);
             this.addWindow(this._detailWindow);
@@ -2940,6 +2946,7 @@
             this._deckWindow.show();
             this._previewWindow.show();
             this._slotWindow.hide();
+            this._filterWindow.hide();
             this._collectionWindow.hide();
             this._detailWindow.hide();
             if (!initial) {
@@ -2953,9 +2960,11 @@
             this._deckWindow.hide();
             this._previewWindow.hide();
             this._slotWindow.show();
+            this._filterWindow.show();
             this._collectionWindow.show();
             this._detailWindow.show();
             popWindow(this, this._slotWindow, -24);
+            popWindow(this, this._filterWindow, -24);
             popWindow(this, this._collectionWindow, -24);
             popWindow(this, this._detailWindow, 24);
         },
@@ -3026,6 +3035,7 @@
             Scene_MenuBase.prototype.update.call(this);
             if (this._dtMode === 'cards') {
                 this.syncCollection(false);
+                this.updateFilterTouch();
                 this.updateDetail();
             } else {
                 this._previewWindow.setDeckId(this._deckWindow.index());
@@ -3033,10 +3043,25 @@
             updateChrome(this, this.dtHint());
         },
 
+        // Clique nas abas do filtro ou no custo (com a colecao ou as posicoes
+        // ativas).
+        updateFilterTouch: function () {
+            if (!TouchInput.isTriggered()) return;
+            if (!this._collectionWindow.active && !this._slotWindow.active) return;
+            var hit = this._filterWindow.hit(TouchInput.x, TouchInput.y);
+            if (!hit) return;
+            var col = this._collectionWindow;
+            var changed = hit.cost ? col.cycleCostFilter(1) : col.setAttrFilter(hit.tab - 1);
+            if (changed) SoundManager.playCursor();
+        },
+
         dtHint: function () {
             if (this._renameWindow.isActive()) return 'Digite o novo nome      Enter: confirmar      Esc: cancelar';
             if (this._deckCommandWindow.active) return 'Cima / Baixo: escolher      Confirmar: selecionar      Cancelar: voltar';
-            if (this._collectionWindow.active) return 'Cima / Baixo: carta      Confirmar: colocar no deck      Cancelar: voltar';
+            if (this._collectionWindow.active) {
+                if (!this._collectionWindow.canFilterAttr()) return 'Cima / Baixo: carta      Shift: custo      Confirmar: colocar no deck      Cancelar: voltar';
+                return 'Cima / Baixo: carta    Esq. / Dir.: atributo    Shift: custo    Confirmar: colocar    Cancelar: voltar';
+            }
             if (this._slotWindow.active) return 'Esq. / Dir.: posição      Confirmar: trocar carta      Cancelar: voltar';
             return 'Cima / Baixo: deck      Confirmar: opções      Cancelar: sair';
         },
