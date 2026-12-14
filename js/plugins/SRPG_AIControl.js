@@ -604,24 +604,7 @@ Game_CharacterBase.prototype.targetScore = function(user, action, pos) {
     // Verifica se a pontuação já está em zero
     if (score == 0) return 0;
 
-     // Agora aplicamos a lógica de chance para priorizar o alvo
-	 if (target.isActor() && target.actor().meta.aiPriorityTarget) {
-        var baseChanceToPrioritize = 0.2; // Chance base de 20%
-        var incrementPerCounter = 0.02; // Incremento de 2% por contador de estado
-        
-
-        // Obtém o valor do contador de estado e calcula o bônus de chance
-        var stateCounterValue = target.getStateCounter(155) || 0;
-        var chanceToPrioritize = baseChanceToPrioritize + (stateCounterValue * incrementPerCounter);
-
-        // Garante que a chance de priorização não exceda 100%
-        chanceToPrioritize = Math.min(chanceToPrioritize, 1.0);
-
-        // Se a chance for bem-sucedida, aplica um bônus à pontuação
-        if (Math.random() < chanceToPrioritize) {
-            score *= 2; // Aumenta a pontuação para priorizar esse alvo
-        }
-    }
+    // Atracao da IA (<aiPriorityTarget>, Motivado do Buraimon): DT_AttractTarget.js
 
     // Outras variáveis para o cálculo (stats e switches)
     var s = $gameSwitches._data;
