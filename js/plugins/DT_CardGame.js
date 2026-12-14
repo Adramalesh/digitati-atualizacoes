@@ -132,6 +132,10 @@
  *                    cancela). O nome vai para a variavel do parametro
  *                    deckNames do TMCard (\v[616]...), a mesma dos eventos
  *                    com InputForm.
+ *                    Filtro da colecao (faixa acima dela): Esq./Dir. trocam
+ *                    o atributo (Todas / Vacina / Virus / Data) e Shift troca
+ *                    o custo (Todos / Cabe no deck / 2, 3...); tambem com o
+ *                    mouse. O filtro fica lembrado ate fechar o jogo.
  *   Escolha de deck  Decks a esquerda, o deck escolhido e o adversario
  *                    a direita.
  *   Duelo            Fundo escurecido, cartas com HP/ATK/estados embaixo,
@@ -1178,6 +1182,12 @@
     var SLOT_FACE_W = 64;
     var SLOT_FACE_H = 96;
     var COLLECTION_ROW_H = 54;
+    var FILTER_PANEL_H = 42;    // faixa do filtro acima da colecao
+
+    // Filtro da colecao do editor: attr -1 = todos os atributos; cost 'all',
+    // 'fit' (so as que cabem no deck) ou o custo exato. Lembrado ate fechar
+    // o jogo.
+    var _deckFilter = { attr: -1, cost: 'all' };
 
     function makeLayout() {
         var w = Graphics.boxWidth;
@@ -1722,9 +1732,118 @@
         return this._itemSlot ? type === 4 : type < 4;
     };
 
-    // "Remover carta" (null) primeiro, como a opcao vazia do original.
+    // "Remover carta" (null) primeiro, como a opcao vazia do original. Depois
+    // as cartas que passam no filtro; guarda tambem as contagens das abas.
     Window_DTCardCollection.prototype.makeItemList = function () {
-        this._data = [null].concat($gameParty.items().filter(this.includes, this));
+        var all = $gameParty.items().filter(this.includes, this);
+        this._allCount = all.length;
+        this.fixCostFilter(all);
+        var counts = [0];
+        for (var i = 0; i < _elementNames.length; i++) counts.push(0);
+        var list = [];
+        for (var j = 0; j < all.length; j++) {
+            var item = all[j];
+            if (!this.passesCost(item)) continue;
+            counts[0]++;
+            var el = cardData(item.id).element;
+            if (counts[el + 1] !== undefined) counts[el + 1]++;
+            if (this.passesAttr(item)) list.push(item);
+        }
+        this._attrCounts = counts;
+        this._data = [null].concat(list);
+    };
+
+    Window_DTCardCollection.prototype.passesAttr = function (item) {
+        return this._itemSlot || _deckFilter.attr < 0 || cardData(item.id).element === _deckFilter.attr;
+    };
+
+    Window_DTCardCollection.prototype.passesCost = function (item) {
+        var cost = _deckFilter.cost;
+        if (cost === 'all') return true;
+        if (cost === 'fit') return this.isEnabled(item);
+        return metaNumber(item, 'cardCost') === cost;
+    };
+
+    // Opcoes de custo: Todos, Cabe no deck e os custos que existem entre as
+    // cartas desta posicao (cartas normais ou de item).
+    Window_DTCardCollection.prototype.costOptions = function (all) {
+        all = all || $gameParty.items().filter(this.includes, this);
+        var costs = [];
+        for (var i = 0; i < all.length; i++) {
+            var c = metaNumber(all[i], 'cardCost');
+            if (costs.indexOf(c) < 0) costs.push(c);
+        }
+        costs.sort(function (a, b) { return a - b; });
+        return ['all', 'fit'].concat(costs);
+    };
+
+    // Custo que nao existe mais nesta posicao (ex.: posicao de item) volta
+    // para "Todos".
+    Window_DTCardCollection.prototype.fixCostFilter = function (all) {
+        if (this.costOptions(all).indexOf(_deckFilter.cost) < 0) _deckFilter.cost = 'all';
+    };
+
+    Window_DTCardCollection.prototype.attrCounts = function () {
+        return this._attrCounts || [0];
+    };
+
+    Window_DTCardCollection.prototype.canFilterAttr = function () {
+        return !this._itemSlot;
+    };
+
+    Window_DTCardCollection.prototype.setAttrFilter = function (attr) {
+        if (!this.canFilterAttr() || _deckFilter.attr === attr) return false;
+        _deckFilter.attr = attr;
+        this.refilter();
+        return true;
+    };
+
+    Window_DTCardCollection.prototype.cycleAttrFilter = function (dir) {
+        var n = _elementNames.length + 1;
+        var tab = (_deckFilter.attr + 1 + dir + n) % n;
+        return this.setAttrFilter(tab - 1);
+    };
+
+    Window_DTCardCollection.prototype.cycleCostFilter = function (dir) {
+        var options = this.costOptions();
+        var i = options.indexOf(_deckFilter.cost);
+        var next = options[(Math.max(0, i) + dir + options.length) % options.length];
+        if (next === _deckFilter.cost) return false;
+        _deckFilter.cost = next;
+        this.refilter();
+        return true;
+    };
+
+    // Refaz a lista mantendo a carta atual, se ela continuar no filtro.
+    Window_DTCardCollection.prototype.refilter = function () {
+        var last = this.index();
+        var keep = last >= 0 ? this.item() : undefined;
+        this._index = -1;
+        this.refresh();
+        this.resetScroll();
+        if (last < 0) return;
+        var index = keep ? this._data.indexOf(keep) : 0;
+        if (index < 0) index = this.maxItems() > 1 ? 1 : 0;
+        this.select(index);
+    };
+
+    // A lista tem uma coluna so: Esquerda/Direita trocam o atributo e Shift
+    // troca o custo.
+    Window_DTCardCollection.prototype.processCursorMove = function () {
+        if (this.isOpenAndActive()) {
+            var dir = 0;
+            if (Input.isRepeated('right')) dir = 1;
+            else if (Input.isRepeated('left')) dir = -1;
+            if (dir !== 0) {
+                if (this.cycleAttrFilter(dir)) SoundManager.playCursor();
+                return;
+            }
+            if (Input.isTriggered('shift')) {
+                if (this.cycleCostFilter(1)) SoundManager.playCursor();
+                return;
+            }
+        }
+        Window_Selectable.prototype.processCursorMove.call(this);
     };
 
     Window_DTCardCollection.prototype.isBlockedBySameCard = function (item) {
@@ -1757,7 +1876,8 @@
         var c = this.contents;
         c.fontSize = 15;
         c.textColor = UI.MUTED;
-        var text = this._itemSlot ? 'Nenhuma carta de item na coleção.' : 'Nenhuma carta na coleção.';
+        var text = this._allCount > 0 ? 'Nenhuma carta neste filtro.' :
+            (this._itemSlot ? 'Nenhuma carta de item na coleção.' : 'Nenhuma carta na coleção.');
         c.drawText(text, 0, COLLECTION_ROW_H + 20, c.width, 24, 'center');
         this.resetFontSettings();
     };
@@ -1816,6 +1936,141 @@
         drawStylePill(c, attributeName(data), ax, py - 8, 16, attributeColor(data), 10, false);
         c.paintOpacity = 255;
         this.resetFontSettings();
+    };
+
+    //=========================================================================
+    // Window_DTCardFilter — faixa acima da colecao: abas de atributo (com a
+    // quantidade) e o custo. Quem troca e a colecao (Esq./Dir., Shift) ou o
+    // clique (a cena chama hit()).
+    //=========================================================================
+
+    function Window_DTCardFilter() {
+        this.initialize.apply(this, arguments);
+    }
+
+    Window_DTCardFilter.prototype = Object.create(Window_Base.prototype);
+    Window_DTCardFilter.prototype.constructor = Window_DTCardFilter;
+
+    Window_DTCardFilter.prototype.initialize = function (x, y, width, height, collection) {
+        this._collection = collection;
+        this._dtKey = null;
+        Window_Base.prototype.initialize.call(this, x, y, width, height);
+        UI.skinWindow(this);
+    };
+
+    Window_DTCardFilter.prototype.standardPadding = function () {
+        return 7;
+    };
+
+    Window_DTCardFilter.prototype.update = function () {
+        Window_Base.prototype.update.call(this);
+        if (!this.visible) return;
+        var col = this._collection;
+        var key = [col.canFilterAttr(), _deckFilter.attr, _deckFilter.cost, col.attrCounts().join(',')].join('|');
+        if (key !== this._dtKey) {
+            this._dtKey = key;
+            this.refresh();
+        }
+    };
+
+    Window_DTCardFilter.prototype.costWidth = function () {
+        return Math.min(132, Math.floor(this.contentsWidth() * 0.34));
+    };
+
+    Window_DTCardFilter.prototype.tabCount = function () {
+        return this._collection.canFilterAttr() ? _elementNames.length + 1 : 1;
+    };
+
+    Window_DTCardFilter.prototype.tabRect = function (index) {
+        var space = 5;
+        var n = this.tabCount();
+        var area = this.contentsWidth() - this.costWidth() - 8;
+        var w = Math.floor((area - space * (n - 1)) / n);
+        return { x: index * (w + space), y: 0, w: w, h: this.contentsHeight() };
+    };
+
+    Window_DTCardFilter.prototype.costRect = function () {
+        var w = this.costWidth();
+        return { x: this.contentsWidth() - w, y: 0, w: w, h: this.contentsHeight() };
+    };
+
+    // O que esta sob o ponto (tela): { tab: n } (n = attr + 1), { cost: true }
+    // ou null.
+    Window_DTCardFilter.prototype.hit = function (x, y) {
+        if (!this.visible) return null;
+        var lx = x - this.x - this.padding;
+        var ly = y - this.y - this.padding;
+        var inside = function (r) {
+            return lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h;
+        };
+        if (inside(this.costRect())) return { cost: true };
+        if (!this._collection.canFilterAttr()) return null;
+        for (var i = 0; i < this.tabCount(); i++) {
+            if (inside(this.tabRect(i))) return { tab: i };
+        }
+        return null;
+    };
+
+    Window_DTCardFilter.prototype.refresh = function () {
+        if (!this.contents) return;
+        this.contents.clear();
+        var counts = this._collection.attrCounts();
+        if (this._collection.canFilterAttr()) {
+            for (var i = 0; i < this.tabCount(); i++) {
+                var label = i === 0 ? 'Todas' : _elementNames[i - 1];
+                var color = i === 0 ? UI.ACCENT : (_elementColors[i - 1] || UI.ACCENT);
+                this.drawTab(this.tabRect(i), label, counts[i] || 0, _deckFilter.attr === i - 1, color);
+            }
+        } else {
+            this.drawTab(this.tabRect(0), 'Cartas de ' + _itemName.toLowerCase(), counts[0] || 0, true, _itemColor);
+        }
+        this.drawCost();
+        this.resetFontSettings();
+    };
+
+    Window_DTCardFilter.prototype.drawTab = function (r, label, count, current, color) {
+        var c = this.contents;
+        var x = r.x + 1;
+        var y = r.y + 1;
+        var w = r.w - 2;
+        var h = r.h - 2;
+        UI.fillRoundRect(c, x, y, w, h, 9, current ? CHIP_FILL_ON : CHIP_FILL,
+            current ? UI.ACCENT_SOFT : CHIP_STROKE, 1.5);
+        if (current) UI.fillRoundRect(c, x + w / 2 - 14, y + h - 4, 28, 3, 1.5, color, null);
+        var text = label + '  ' + count;
+        fitFont(c, text, w - 8, 14, 10);
+        c.textColor = current ? '#ffffff' : (count === 0 ? UI.MUTED : '#c9d6e3');
+        c.drawText(text, x + 2, y - 1, w - 4, h, 'center');
+    };
+
+    Window_DTCardFilter.prototype.drawCost = function () {
+        var c = this.contents;
+        var r = this.costRect();
+        var cost = _deckFilter.cost;
+        var on = cost !== 'all';
+        UI.fillRoundRect(c, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 9, on ? CHIP_FILL_ON : CHIP_FILL,
+            on ? UI.ACCENT_SOFT : CHIP_STROKE, 1.5);
+        var name = paramName(2, 'Custo');
+        var value = cost === 'all' ? 'Todos' : (cost === 'fit' ? 'Cabe' : String(cost));
+        c.fontSize = 10;
+        var keyW = c.measureTextWidth('Shift') + 10;
+        c.fontSize = 11;
+        c.textColor = UI.MUTED;
+        var nw = c.measureTextWidth(name);
+        c.fontSize = 15;
+        var vw = c.measureTextWidth(value);
+        var total = nw + 6 + vw;
+        var sx = r.x + Math.max(6, Math.floor((r.w - keyW - total) / 2));
+        c.fontSize = 11;
+        c.textColor = UI.MUTED;
+        c.drawText(name, sx, r.y, nw + 2, r.h);
+        c.fontSize = 15;
+        c.textColor = on ? '#ffffff' : '#c9d6e3';
+        c.drawText(value, sx + nw + 6, r.y - 1, vw + 2, r.h);
+        // Tecla que troca o custo.
+        c.fontSize = 10;
+        c.textColor = UI.ACCENT;
+        c.drawText('Shift', r.x + r.w - keyW, r.y, keyW - 6, r.h, 'right');
     };
 
     //=========================================================================

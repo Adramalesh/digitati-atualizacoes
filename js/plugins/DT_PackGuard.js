@@ -2,7 +2,7 @@
 // DT_PackGuard.js
 //=============================================================================
 /*:
- * @plugindesc v1.1 Protetor da Matilha: o protetor troca de lugar de verdade
+ * @plugindesc v1.2 Protetor da Matilha: o protetor troca de lugar de verdade
  * com o aliado protegido antes do golpe inimigo, sem quebrar AoE.
  * @author Walter
  *
@@ -46,6 +46,14 @@
  * @desc Estados "no alto" (Pulo do Macaco). Com eles, ninguem troca de lugar:
  * o dano so e redirecionado. Separar por virgula.
  * @default 11,125
+ *
+ * @param Guard Damage Cut
+ * @desc Corte (%) no dano final que o protetor recebe SO quando leva o golpe
+ * no lugar do protegido. Ataque direto nele nao tem corte.
+ * @type number
+ * @min 0
+ * @max 100
+ * @default 25
  *
  * @help
  * ============================================================================
@@ -91,6 +99,21 @@
  *    mata: vale com HP 0 ou com o estado posto por evento/script.
  *
  * ============================================================================
+ * Corte de dano ao proteger (v1.2)
+ * ============================================================================
+ *
+ * O protetor recebe o parametro Guard Damage Cut (padrao 25%) a menos de dano
+ * final SO no golpe que leva no lugar do protegido:
+ *  - com troca de lugar: todo golpe que ele leva nessa acao (ele so entrou
+ *    no lugar do protegido);
+ *  - sem troca (redirect): o dano redirecionado pela variavel 392, aplicado
+ *    no CE 58 por DTPackGuard.guardDamage(). O golpe que o AoE da nele mesmo
+ *    continua cheio.
+ * Ataque direto no protetor nao tem corte, mesmo com o estado 132.
+ * Soma com os cortes do DT_DamageCut (<DT Damage Cut: N%>) e respeita o teto
+ * dele (Cap). Precisa do DT_DamageCut ANTES deste plugin.
+ *
+ * ============================================================================
  * Chamadas de script (usadas nos eventos comuns 57 e 58)
  * ============================================================================
  *
@@ -102,6 +125,7 @@
  *   DTPackGuard.protectorAlive()  protetor em campo, vivo e com o estado 132
  *   DTPackGuard.waitAndCommit(this)  espera as animacoes dos dois acabarem e
  *                              troca os sprites de casa (em "Script")
+ *   DTPackGuard.guardDamage(dmg)  dano redirecionado ja com o corte
  *
  * Colocar depois de todos os plugins SRPG (SRPG_AoE, SRPG_AoEAnimation).
  */
@@ -128,6 +152,11 @@
         .split(',')
         .map(function (s) { return Number(s.trim()); })
         .filter(function (n) { return n > 0; });
+    var GUARD_CUT = Math.max(0, Math.min(100, Number(params['Guard Damage Cut'] === undefined ?
+        25 : params['Guard Damage Cut']) || 0)) / 100;
+    var cutParams = PluginManager.parameters('DT_DamageCut');
+    var CUT_CAP = Math.max(0, Math.min(100, Number(cutParams['Cap'] === undefined ?
+        80 : cutParams['Cap']) || 0)) / 100;
 
     //=========================================================================
     // Ajudantes
@@ -392,6 +421,51 @@
     };
 
     //=========================================================================
+    // Corte de dano ao proteger (v1.2): so no golpe levado no lugar do
+    // protegido, nunca so por ter o estado 132.
+    //=========================================================================
+    function guardingBySwap(battler) {
+        if (GUARD_CUT <= 0 || !$gameSystem || !$gameSystem.isSRPGMode()) return false;
+        var data = guard();
+        if (!data || data.mode !== 'swap' || data.restored) return false;
+        return battlerOf($gameMap.event(data.protectorId)) === battler;
+    }
+
+    function cutDamage(value, rate) {
+        if (!(value > 0) || rate <= 0) return value;
+        if (rate >= 1) return 0;
+        return Math.max(1, Math.round(value * (1 - rate)));
+    }
+
+    // com troca: o protetor so entrou no lugar do protegido, entao todo golpe
+    // que ele leva nesta acao e de protecao (DT_DamageCut aplica a taxa)
+    var _Game_BattlerBase_dtDamageCutRate = Game_BattlerBase.prototype.dtDamageCutRate;
+    if (_Game_BattlerBase_dtDamageCutRate) {
+        Game_BattlerBase.prototype.dtDamageCutRate = function () {
+            var rate = _Game_BattlerBase_dtDamageCutRate.apply(this, arguments);
+            try {
+                if (guardingBySwap(this)) rate = Math.min(CUT_CAP, rate + GUARD_CUT);
+            } catch (e) {
+                console.error('DT_PackGuard: erro no corte de dano', e);
+            }
+            return rate;
+        };
+    } else {
+        console.warn('DT_PackGuard: DT_DamageCut nao encontrado (precisa vir antes); ' +
+            'o corte ao proteger com troca de lugar fica desligado.');
+    }
+
+    // sem troca (redirect): dano da variavel 392, aplicado no CE 58
+    function guardDamage(dmg, battler) {
+        dmg = Number(dmg) || 0;
+        if (!(dmg > 0) || !battler) return dmg;
+        // taxa propria do protetor (Digicores etc.), sem o corte da troca
+        var base = _Game_BattlerBase_dtDamageCutRate ?
+            _Game_BattlerBase_dtDamageCutRate.call(battler) : 0;
+        return cutDamage(dmg, Math.min(CUT_CAP, base + GUARD_CUT));
+    }
+
+    //=========================================================================
     // Uma protecao por vez: a habilidade fica bloqueada enquanto o protetor
     // tiver o estado 132; a queda do protegido tira o 132 do protetor.
     //=========================================================================
@@ -511,6 +585,10 @@
             }
         },
         holding: function () { return isHolding(); },
+        // dano redirecionado (variavel 392) ja com o corte de protecao
+        guardDamage: function (dmg) {
+            return guardDamage(dmg, this.protectorBattler());
+        },
         // protetor em campo, vivo e ainda com o estado de protetor
         protectorAlive: function () {
             var event = this.protectorEvent();
