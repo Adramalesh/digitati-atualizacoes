@@ -133,9 +133,9 @@
  *                    deckNames do TMCard (\v[616]...), a mesma dos eventos
  *                    com InputForm.
  *                    Filtro da colecao (faixa acima dela): Esq./Dir. trocam
- *                    o atributo (Todas / Vacina / Virus / Data) e Shift troca
- *                    o custo (Todos / Cabe no deck / 2, 3...); tambem com o
- *                    mouse. O filtro fica lembrado ate fechar o jogo.
+ *                    o atributo (Todas / Vacina / Virus / Data); o custo
+ *                    (Todos / Cabe no deck / 2, 3...) troca com o clique.
+ *                    O filtro fica lembrado ate fechar o jogo.
  *   Escolha de deck  Decks a esquerda, o deck escolhido e o adversario
  *                    a direita.
  *   Duelo            Fundo escurecido, cartas com HP/ATK/estados embaixo,
@@ -1827,8 +1827,7 @@
         this.select(index);
     };
 
-    // A lista tem uma coluna so: Esquerda/Direita trocam o atributo e Shift
-    // troca o custo.
+    // A lista tem uma coluna so: Esquerda/Direita trocam o atributo.
     Window_DTCardCollection.prototype.processCursorMove = function () {
         if (this.isOpenAndActive()) {
             var dir = 0;
@@ -1836,10 +1835,6 @@
             else if (Input.isRepeated('left')) dir = -1;
             if (dir !== 0) {
                 if (this.cycleAttrFilter(dir)) SoundManager.playCursor();
-                return;
-            }
-            if (Input.isTriggered('shift')) {
-                if (this.cycleCostFilter(1)) SoundManager.playCursor();
                 return;
             }
         }
@@ -1940,7 +1935,7 @@
 
     //=========================================================================
     // Window_DTCardFilter — faixa acima da colecao: abas de atributo (com a
-    // quantidade) e o custo. Quem troca e a colecao (Esq./Dir., Shift) ou o
+    // quantidade) e o custo. Quem troca e a colecao (Esq./Dir.) ou o
     // clique (a cena chama hit()).
     //=========================================================================
 
@@ -2052,8 +2047,7 @@
             on ? UI.ACCENT_SOFT : CHIP_STROKE, 1.5);
         var name = paramName(2, 'Custo');
         var value = cost === 'all' ? 'Todos' : (cost === 'fit' ? 'Cabe' : String(cost));
-        c.fontSize = 10;
-        var keyW = c.measureTextWidth('Shift') + 10;
+        var keyW = 0;
         c.fontSize = 11;
         c.textColor = UI.MUTED;
         var nw = c.measureTextWidth(name);
@@ -2067,10 +2061,6 @@
         c.fontSize = 15;
         c.textColor = on ? '#ffffff' : '#c9d6e3';
         c.drawText(value, sx + nw + 6, r.y - 1, vw + 2, r.h);
-        // Tecla que troca o custo.
-        c.fontSize = 10;
-        c.textColor = UI.ACCENT;
-        c.drawText('Shift', r.x + r.w - keyW, r.y, keyW - 6, r.h, 'right');
     };
 
     //=========================================================================
@@ -3059,8 +3049,8 @@
             if (this._renameWindow.isActive()) return 'Digite o novo nome      Enter: confirmar      Esc: cancelar';
             if (this._deckCommandWindow.active) return 'Cima / Baixo: escolher      Confirmar: selecionar      Cancelar: voltar';
             if (this._collectionWindow.active) {
-                if (!this._collectionWindow.canFilterAttr()) return 'Cima / Baixo: carta      Shift: custo      Confirmar: colocar no deck      Cancelar: voltar';
-                return 'Cima / Baixo: carta    Esq. / Dir.: atributo    Shift: custo    Confirmar: colocar    Cancelar: voltar';
+                if (!this._collectionWindow.canFilterAttr()) return 'Cima / Baixo: carta      Confirmar: colocar no deck      Cancelar: voltar';
+                return 'Cima / Baixo: carta      Esq. / Dir.: atributo      Confirmar: colocar      Cancelar: voltar';
             }
             if (this._slotWindow.active) return 'Esq. / Dir.: posição      Confirmar: trocar carta      Cancelar: voltar';
             return 'Cima / Baixo: deck      Confirmar: opções      Cancelar: sair';
