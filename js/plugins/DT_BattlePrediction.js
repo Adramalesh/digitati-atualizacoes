@@ -311,23 +311,50 @@
         var formulaHp = HP_TYPES.indexOf(type) >= 0 ? formula : 0;
         var bondHp = bondHpValue(action, target, formulaHp);
         if (bondHp < 0 && blockState) bondHp = 0;
+        var bonus = formulaHp && bondHp ? bondHp / formulaHp - 1 : 0;
+        // Corte de dano do alvo (DT_DamageCut): ultima conta, depois do vinculo.
+        var finalHp = damageCutValue(action, target, bondHp);
+        var formulaMp = MP_TYPES.indexOf(type) >= 0 ? formula : 0;
+        var finalMp = damageCutValue(action, target, formulaMp);
+        var cut = damageCutRate(target);
         return {
-            hp: bondHp - appliedHp,
-            mp: (MP_TYPES.indexOf(type) >= 0 ? formula : 0) - recoverMp,
+            hp: finalHp - appliedHp,
+            mp: finalMp - recoverMp,
             hpIsHeal: hpIsHeal,
             mpIsHeal: mpIsHeal,
-            hpNote: hpNote(blocked ? blockState : null, formulaHp && bondHp ? bondHp / formulaHp - 1 : 0),
+            hpNote: hpNote(blocked ? blockState : null, bonus, finalHp !== bondHp ? cut : 0),
+            mpNote: hpNote(null, 0, finalMp !== formulaMp ? cut : 0),
             hasHp: hasHp,
             hasMp: hasMp
         };
     }
 
-    // Observacao no canto do destaque: cura bloqueada ou bonus de vinculo.
-    function hpNote(blockState, bonus) {
+    function damageCutValue(action, target, value) {
+        if (!value || typeof action.dtDamageCutValue !== 'function') return value;
+        return action.dtDamageCutValue(target, value);
+    }
+
+    function damageCutRate(target) {
+        return typeof target.dtDamageCutRate === 'function' ? target.dtDamageCutRate() : 0;
+    }
+
+    // Observacao no canto do destaque: cura bloqueada, bonus de vinculo e/ou
+    // corte de dano do alvo.
+    function hpNote(blockState, bonus, cut) {
         if (blockState) return { text: stripCodes(blockState.name), color: BAD };
-        if (!bonus) return null;
-        var sign = bonus > 0 ? '+' : '−';
-        return { text: 'vínculo ' + sign + Math.round(Math.abs(bonus) * 100) + '%', color: bonus > 0 ? UI.GOLD : BAD };
+        var parts = [];
+        var color = null;
+        if (bonus) {
+            var sign = bonus > 0 ? '+' : '−';
+            parts.push('vínculo ' + sign + Math.round(Math.abs(bonus) * 100) + '%');
+            color = bonus > 0 ? UI.GOLD : BAD;
+        }
+        if (cut) {
+            parts.push('corte −' + Math.round(cut * 100) + '%');
+            color = color || UI.ACCENT;
+        }
+        if (!parts.length) return null;
+        return { text: parts.join(' · '), color: color };
     }
 
     // Valor em destaque: dano / cura de HP e de MP. Cura zerada (ex.: Only
@@ -411,7 +438,7 @@
         }
         var amounts = [];
         if (split.hasHp) amounts.push(amountEntry(split.hp, false, split.hpNote, split.hpIsHeal));
-        if (split.hasMp) amounts.push(amountEntry(split.mp, true, null, split.mpIsHeal));
+        if (split.hasMp) amounts.push(amountEntry(split.mp, true, split.mpNote, split.mpIsHeal));
         return {
             name: stripCodes(item.name),
             icon: item.iconIndex,
