@@ -301,7 +301,9 @@
     Game_Action.prototype.apply = function (target) {
         var roll = peekCutinRoll(this, target);
         if (roll && !roll.dual) roll = null; // sorteio antigo, sem as sementes
-        if (!roll && !this._dtDualRoll) roll = rollFor(this, target);
+        var current = this._dtDualRoll;
+        if (!roll && current && current.target === target) roll = current;
+        if (!roll) roll = rollFor(this, target);
         if (!roll) return _Game_Action_apply.call(this, target);
         var previous = this._dtDualRoll;
         this._dtDualRoll = roll;
