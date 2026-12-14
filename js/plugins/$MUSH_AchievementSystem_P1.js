@@ -346,7 +346,7 @@ MUSH_Achievements.prototype.createAchievementsList = function() {
 		["Madeira!!",               1715, "",        "Derrote a planta opressora na Floresta Sagrada", "-1/0/0", "0/1311/0",  583, 583, 583] ,
 		["Uma Pedra no Caminho",    305, "",         "Derrote a pedra irredutível de DataBase Forest", "-1/0/0", "0/649/0",  -1, 0,  0] ,          
 		["Duro de roer",            3908, "",        "Derrote o terror de Mobius Desert", "-1/0/0", "0/1312/0",  583, 583, 583] ,
-		["Além do Horizonte",       2570, "",        "Derrote a anomalia digial", "-1/0/0", "0/1263/0",  583, 583, 583] ,    
+		["Além do Horizonte",       2570, "",        "Derrote a anomalia digital", "-1/0/0", "0/1263/0",  583, 583, 583] ,    
 		["Tipo Planta",             3202, "",        "Consiga 01 Digicore Tipo Planta", "-1/0/0", "0/1303/0",  -1, 0, 0] ,
 		["Meow!",                   2983, "",        "Consiga 01 Máscara Felina", "-1/0/0", "0/1305/0",  -1, 0, 0] ,
 		["Templário Chefe!",        3636, "",        "Consiga 01 Elmo do Templário Chefe", "-1/0/0", "0/1306/0",  -1, 0, 0] ,
