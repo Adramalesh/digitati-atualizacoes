@@ -315,6 +315,11 @@ Game_Actor.prototype.isLearnedSkillRaw = function(skillId) {
 Game_Actor_learnSkill = Game_Actor.prototype.learnSkill;
 Game_Actor.prototype.learnSkill = function(skillId) {
     if (!this.isLearnedSkillRaw(skillId) && this._victoryPhase && $gameSystem.isSRPGMode() == true) {
+      // _victoryPhase fica ligado depois da 1a vitoria, mas o clearVictoryData
+      // apaga a lista: sem isto o push dava erro e a habilidade nao era
+      // aprendida ao subir de nivel fora da janela de vitoria (EXP do fim de
+      // turno, Drive Compartilhado...). Ex.: Adware/Keyloggers do Licht.
+      if (!this._victorySkills) this._victorySkills = [];
       this._victorySkills.push(skillId);
     }
     Game_Actor_learnSkill.call(this, skillId);

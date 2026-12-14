@@ -2,7 +2,7 @@
 // DT_BattlePrediction.js
 //=============================================================================
 /*:
- * @plugindesc v1.1 Previsao de combate no mapa de batalha (SRPG) no Visual
+ * @plugindesc v1.2 Previsao de combate no mapa de batalha (SRPG) no Visual
  * DigiTati: alvo, acao e contra-ataque. Requer DT_UnitHud acima.
  * @author Walter
  *
@@ -85,6 +85,12 @@
  * aplica depois (SRPG_BondSystem: Senji DPS, Veneno Lento, dano contra
  * Vacina/Data/Virus, Pacto de Sangue, Reserva Interior etc.). Quando o
  * vinculo muda o valor, o destaque mostra "vinculo +X%".
+ *
+ * Estados que tambem tiram MP numa porcentagem do dano de HP (YEP
+ * BuffsStatesCore: <Custom Respond Effect> no alvo ou <Custom Establish
+ * Effect> em quem age, com a conta "b.result().hpDamage * 0.25") entram no
+ * "Dano MP", com o nome do estado e a porcentagem no destaque. Ex.: estado
+ * 234 (Defray888). A previsao le o numero da conta "hpDamage * N".
  *
  * Cura de HP em quem tem um estado sem cura do DT_HealBlock (Only One
  * Thing) aparece como "Cura 0", com o nome do estado no destaque.
@@ -317,16 +323,63 @@
         var formulaMp = MP_TYPES.indexOf(type) >= 0 ? formula : 0;
         var finalMp = damageCutValue(action, target, formulaMp);
         var cut = damageCutRate(target);
+        // Estados que tambem tiram MP (% do dano de HP): rodam logo depois do
+        // dano da formula, antes dos efeitos de recuperar HP/MP.
+        var burnHp = HP_TYPES.indexOf(type) >= 0 ? finalHp : 0;
+        if (burnHp > 0 && action.isDrain()) burnHp = Math.min(target.hp, burnHp);
+        var burnSources = burnHp > 0 ? hpToMpSources(action, target) : [];
+        var burn = hpToMpLoss(burnSources, target, burnHp);
+        if (burn > 0) hasMp = true;
         return {
             hp: finalHp - appliedHp,
-            mp: finalMp - recoverMp,
+            mp: finalMp - recoverMp + burn,
             hpIsHeal: hpIsHeal,
             mpIsHeal: mpIsHeal,
             hpNote: hpNote(blocked ? blockState : null, bonus, finalHp !== bondHp ? cut : 0),
-            mpNote: hpNote(null, 0, finalMp !== formulaMp ? cut : 0),
+            mpNote: mpNote(finalMp !== formulaMp ? cut : 0, burn > 0 ? burnSources : null),
             hasHp: hasHp,
             hasMp: hasMp
         };
+    }
+
+    // Estados do YEP_BuffsStatesCore que tambem tiram MP numa porcentagem do
+    // dano de HP: <Custom Respond Effect> no alvo e <Custom Establish Effect>
+    // em quem age. A previsao le a conta "hpDamage * N" do codigo da nota.
+    var HP_TO_MP_RE = /hpDamage\s*\*\s*(\d*\.?\d+)/;
+
+    function hpToMpSources(action, target) {
+        var list = [];
+        function scan(battler, key) {
+            if (!battler || typeof battler.states !== 'function') return;
+            battler.states().forEach(function (state) {
+                var code = state && state.customEffectEval && state.customEffectEval[key];
+                var match = code ? HP_TO_MP_RE.exec(code) : null;
+                var rate = match ? Number(match[1]) : 0;
+                if (rate > 0) list.push({ state: state, rate: rate });
+            });
+        }
+        scan(target, 'respondState');
+        scan(action.subject(), 'establishState');
+        return list;
+    }
+
+    // Cada estado arredonda para baixo sozinho; o total nao passa do MP atual.
+    function hpToMpLoss(sources, target, hpDamage) {
+        if (!(hpDamage > 0)) return 0;
+        var total = 0;
+        sources.forEach(function (source) { total += Math.floor(hpDamage * source.rate); });
+        return Math.min(target.mp, total);
+    }
+
+    // Observacao do destaque de MP: corte de dano e/ou os estados que tiram MP.
+    function mpNote(cut, sources) {
+        var note = hpNote(null, 0, cut);
+        if (!sources || !sources.length) return note;
+        var parts = note ? [note.text] : [];
+        sources.forEach(function (source) {
+            parts.push(stripCodes(source.state.name) + ' ' + Math.round(source.rate * 100) + '% do HP');
+        });
+        return { text: parts.join(' · '), color: note ? note.color : UI.ACCENT };
     }
 
     function damageCutValue(action, target, value) {
