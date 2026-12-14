@@ -2,8 +2,8 @@
 // DT_GuardianAngel.js
 //=============================================================================
 /*:
- * @plugindesc v1.2 Anjo da Guarda: cura de quem esta protegido, sem perda de
- * HP por estados, movimento restante no Lv2 e miniatura no hover.
+ * @plugindesc v1.3 Anjo da Guarda: cura de quem esta protegido, sem perda de
+ * HP por estados, turno extra no Lv2 e miniatura no hover.
  * @author Walter
  *
  * @param Level 2 State
@@ -55,9 +55,12 @@
  *   estados 80 (Lv1) e 178 (Lv2);
  * - nao perde HP por nada enquanto estiver protegido (veneno, queimadura...).
  *
- * Lv2: depois de resgatar, quem protege anda o movimento que sobrou. Nesse
- * segundo movimento o menu so tem "Esperar": nao ataca nem usa habilidade ate
- * o proximo turno, mesmo que tivesse outra acao no turno.
+ * Lv2: resgatar nao gasta o turno de quem resgata (turno extra). Ela fica
+ * como se ainda nao tivesse agido: e so seleciona-la de novo para andar o
+ * movimento inteiro a partir de onde esta, atacar, usar habilidade, liberar
+ * ou esperar. O resgate do Lv2 nao roda os eventos <type:afterAction> nem o
+ * efeito de chao e nao gasta acao extra; isso acontece quando ela termina o
+ * turno de verdade. Liberar continua gastando o turno.
  *
  * Com o cursor sobre quem protege aparece, em cima dele, a miniatura de quem
  * esta protegido.
@@ -73,8 +76,9 @@
  * "Liberar" aparece sempre que houver alguem protegido, mesmo sem nenhum
  * evento adjacente (o SRPG_Rescue exigia um).
  *
- * Fica abaixo de SRPG_Rescue, SRPG_BondSystem, DT_MainMenu, DT_MoveAfterAction
- * e SRPG_TurnEndEffects no Gerenciador de Plugins.
+ * Fica abaixo de SRPG_AdvancedInteraction, SRPG_Rescue, SRPG_BondSystem,
+ * DT_MainMenu, DT_MoveAfterAction e SRPG_TurnEndEffects no Gerenciador de
+ * Plugins.
  */
 
 (function () {
@@ -161,17 +165,55 @@
     };
 
     //=========================================================================
-    // Lv2: anda o restante depois de resgatar
+    // Lv2: resgatar nao gasta o turno (turno extra de quem resgata)
     //=========================================================================
     var _Scene_Map_startRescue = Scene_Map.prototype.startRescue;
     Scene_Map.prototype.startRescue = function () {
-        var unit = unitOf($gameTemp.activeEvent());
+        var event = $gameTemp.activeEvent();
+        var unit = unitOf(event);
         _Scene_Map_startRescue.apply(this, arguments);
         var carrier = unit && unit[1];
-        if (!carrier || !carrier.rescuedBattler() || !isLevel2(carrier)) return;
-        carrier._dtGuardianMove = true;
-        // Acoes extras nao valem: depois de resgatar ela so anda.
-        if (carrier.SRPGActionTimes() > 1) carrier.useSRPGActionTimes(carrier.SRPGActionTimes() - 1);
+        if (!carrier || unit[0] !== 'actor' || !carrier.rescuedBattler() || !isLevel2(carrier)) return;
+        if ($gameSystem.isBattlePhase() !== 'actor_phase') return;
+        $gameTemp._dtGuardianFree = event.eventId();
+    };
+
+    function freeRescueCarrier() {
+        var eventId = $gameTemp._dtGuardianFree;
+        if (!eventId) return null;
+        if ($gameSystem.isBattlePhase() !== 'actor_phase') return null;
+        if ($gameSystem.isSubBattlePhase() !== 'start_Interaction') return null;
+        var event = $gameTemp.activeEvent();
+        if (!event || event.eventId() !== eventId || event.isErased()) return null;
+        var unit = unitOf(event);
+        if (!unit || unit[0] !== 'actor') return null;
+        var carrier = unit[1];
+        if (!carrier.isAlive() || carrier.srpgTurnEnd() || !carrier.rescuedBattler()) return null;
+        return carrier;
+    }
+
+    // Mesmo fim do srpgAfterAction do core, sem terminar o turno, sem efeito
+    // de chao e sem os eventos de depois da acao (como no DT_JumpFreeTurn).
+    var _Scene_Map_srpgAfterAction = Scene_Map.prototype.srpgAfterAction;
+    Scene_Map.prototype.srpgAfterAction = function () {
+        var carrier = $gameSystem.isSRPGMode() ? freeRescueCarrier() : null;
+        $gameTemp._dtGuardianFree = 0;
+        if (!carrier) return _Scene_Map_srpgAfterAction.apply(this, arguments);
+        carrier._dtMaaRemain = 0; // DT_MoveAfterAction: o movimento recomeca
+        $gameSystem.clearSrpgActorCommandWindowNeedRefresh();
+        $gameSystem.clearSrpgActorCommandStatusWindowNeedRefresh();
+        $gameTemp.clearMoveTable();
+        $gameTemp.clearTargetEvent();
+        $gameParty.clearSrpgBattleActors();
+        $gameTroop.clearSrpgBattleEnemys();
+        $gameTemp.clearActiveEvent();
+        $gameSystem.setSubBattlePhase('normal');
+    };
+
+    var _Game_System_srpgStartActorTurn = Game_System.prototype.srpgStartActorTurn;
+    Game_System.prototype.srpgStartActorTurn = function () {
+        $gameTemp._dtGuardianFree = 0;
+        return _Game_System_srpgStartActorTurn.apply(this, arguments);
     };
 
     // O SRPG_Rescue so oferece "Liberar" com algum evento adjacente; andando
@@ -234,17 +276,6 @@
         fade.frames++;
         fade.event.setOpacity(Math.round(255 * fade.frames / DROP_FRAMES));
         if (fade.frames >= DROP_FRAMES) this._dtDropFade = null;
-    };
-
-    var _Game_Battler_dtCanMoveAfterAction = Game_Battler.prototype.dtCanMoveAfterAction;
-    Game_Battler.prototype.dtCanMoveAfterAction = function () {
-        return !!this._dtGuardianMove || _Game_Battler_dtCanMoveAfterAction.apply(this, arguments);
-    };
-
-    var _Game_Battler_onTurnEnd = Game_Battler.prototype.onTurnEnd;
-    Game_Battler.prototype.onTurnEnd = function () {
-        this._dtGuardianMove = false;
-        _Game_Battler_onTurnEnd.apply(this, arguments);
     };
 
     //=========================================================================
