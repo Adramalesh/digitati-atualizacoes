@@ -1014,12 +1014,6 @@
     Game_Action.prototype.executeHpDamage = function (target, value) {
         value = this.bondHpDamageValue(target, value, true);
         _Game_Action_executeHpDamage.call(this, target, value);
-        // Bond: Milagre — a cura de habilidade tambem devolve MP ao alvo.
-        var subject = this.subject();
-        if (value < 0 && this.isSkill() && subject && subject.tagValue && target.isAlive()) {
-            var mpRate = subject.tagValue('bondHealMpRate');
-            if (mpRate) target.gainMp(Math.round(-value * mpRate / 100));
-        }
     };
 
     Game_Action.prototype.bondHpDamageValue = function (target, value, apply) {
@@ -1040,9 +1034,6 @@
             if (bondIsDigimon(target) && target.hp < target.mhp * 0.5) {
                 rate += subject.tagValue('bondDamageRateVsLowHpDigimon') / 100;
             }
-            // Bond: Anjo da Guarda — dano contra Digimon adjacente ao Tamer.
-            var guardRate = subject.tagValue('bondDamageRateVsDigimonAdjTamer');
-            if (guardRate && bondIsDigimon(target) && bondIsAdjacentToTamerOf(subject, target)) rate += guardRate / 100;
             if (subject.bondStayedLastTurn && subject.bondStayedLastTurn()) {
                 rate += subject.tagValue('bondStayedDamageRate') / 100;
             }
@@ -1112,18 +1103,28 @@
 
     // Bond: Evasao vs Area — bonus de evasao para o Tamer ao receber um ataque
     // em area (srpgAreaRange > 0). O tag bondEvaVsArea fica no state do Tamer.
+    // So acao hostil: cura em area de aliado (.WMV, .AVI) nao e evitada.
     var _Game_Action_itemEva = Game_Action.prototype.itemEva;
     Game_Action.prototype.itemEva = function (target) {
         var value = _Game_Action_itemEva.call(this, target);
-        if (target && target.isActor && target.isActor() && target.tagValue &&
+        if (target && target.isActor && target.isActor() && target.tagValue && this.isForOpponent() &&
                 this.item() && Number(this.item().meta.srpgAreaRange || 0) > 0) {
             value += target.tagValue('bondEvaVsArea') / 100;
         }
         // Bond: Minha Nossa — evasao extra contra atacantes tipo Vacina/Virus.
+        // So acao hostil: cura/buff de aliado desses tipos nao e evitado.
         var attacker = this.subject();
-        if (target && target.isActor && target.isActor() && target.tagValue && attacker &&
+        if (target && target.isActor && target.isActor() && target.tagValue && attacker && this.isForOpponent() &&
                 (attacker.isStateAffected(83) || attacker.isStateAffected(85))) {
             value += target.tagValue('bondEvaVsVaccineVirus') / 100;
+        }
+        // Bond: Matarei Por Voce! (Vacina) e Anjo da Guarda (Virus). So contra
+        // acao hostil que pode errar: cura/buff de aliado e acerto garantido
+        // nunca sao evitados.
+        if (target && target.isActor && target.isActor() && target.tagValue && attacker &&
+                this.isForOpponent() && !this.isCertainHit()) {
+            if (attacker.isStateAffected(BOND_TYPE_VACCINE)) value += target.tagValue('bondEvaVsVaccine') / 100;
+            if (attacker.isStateAffected(BOND_TYPE_VIRUS)) value += target.tagValue('bondEvaVsVirus') / 100;
         }
         return value;
     };
@@ -1236,36 +1237,11 @@
     var _bondActionDebuffMult = 1;
     var _Game_Action_itemEffectAddDebuff = Game_Action.prototype.itemEffectAddDebuff;
     Game_Action.prototype.itemEffectAddDebuff = function (target, effect) {
-        _bondActionDebuffMult = bondDebuffChanceMult(this) * bondDebuffResistMult(this, target);
+        _bondActionDebuffMult = bondDebuffChanceMult(this);
         try {
             _Game_Action_itemEffectAddDebuff.call(this, target, effect);
         } finally {
             _bondActionDebuffMult = 1;
-        }
-    };
-
-    // Bond: Bencao Divina — resistencia do alvo a states/debuffs aplicados
-    // por uma acao de OPONENTE, na mesma escala da Quarentena (+3% = chance
-    // x0,97). O state entra pelo stateRate do alvo enquanto o efeito roda, entao
-    // segue as mesmas regras do State Rate nativo (acerto garantido ignora).
-    // States aplicados direto por codigo (b.addState na Post-Damage Eval) nao
-    // passam por aqui.
-    function bondDebuffResistMult(action, target) {
-        var subject = action.subject();
-        if (!subject || !target || !target.tagValue || !action.isForOpponent()) return 1;
-        if (subject.isActor() === target.isActor()) return 1;
-        var rate = target.tagValue('bondDebuffResist');
-        return rate ? Math.max(0, 1 - rate / 100) : 1;
-    }
-
-    var _bondActionResistMult = 1;
-    var _Game_Action_itemEffectAddState_resist = Game_Action.prototype.itemEffectAddState;
-    Game_Action.prototype.itemEffectAddState = function (target, effect) {
-        _bondActionResistMult = bondDebuffResistMult(this, target);
-        try {
-            _Game_Action_itemEffectAddState_resist.call(this, target, effect);
-        } finally {
-            _bondActionResistMult = 1;
         }
     };
 
@@ -1344,7 +1320,7 @@
     var _Game_BattlerBase_stateRate = Game_BattlerBase.prototype.stateRate;
     Game_BattlerBase.prototype.stateRate = function (stateId) {
         var rate = _Game_BattlerBase_stateRate.call(this, stateId);
-        if (rate > 0 && !bondIsBuffState(stateId)) rate *= bondAdjEnemyResistMult(this) * _bondActionResistMult;
+        if (rate > 0 && !bondIsBuffState(stateId)) rate *= bondAdjEnemyResistMult(this);
         return rate;
     };
 
@@ -1736,22 +1712,66 @@
         }
     };
 
+    // Habilidade que um ator esta usando agora: { user, item, mp, rolled }.
+    // mp = o que saiu de verdade (0 se a acao foi gratis). Medido no useItem e
+    // nao no paySkillCost porque o SRPG_ForceAction (carregado depois)
+    // substitui o paySkillCost. Numa area, so o primeiro alvo paga: os outros
+    // usam uma copia do item sem custo (srpgDataClass) e mantem o registro.
+    // Inimigos nao entram: um contra-ataque no meio nao apaga o registro.
+    var _Game_Battler_useItem_bond = Game_Battler.prototype.useItem;
+    Game_Battler.prototype.useItem = function (item) {
+        var track = $gameSystem.isSRPGMode() && this.isActor() && item && !item.srpgDataClass && $gameTemp.shouldPayCost();
+        var mpBefore = this.mp;
+        var cost = track && DataManager.isSkill(item) ? this.skillMpCost(item) : 0;
+        _Game_Battler_useItem_bond.call(this, item);
+        if (!track) return;
+        $gameTemp._bondActionUse = {
+            user: this,
+            item: item,
+            mp: Math.max(0, Math.min(cost, mpBefore - this.mp)),
+            rolled: false
+        };
+    };
+
+    var _Scene_Map_srpgAfterAction_bond = Scene_Map.prototype.srpgAfterAction;
+    Scene_Map.prototype.srpgAfterAction = function () {
+        _Scene_Map_srpgAfterAction_bond.call(this);
+        // Acao repetida por alvo (areaTargets) ainda nao acabou.
+        if ($gameTemp.shouldPayCost()) $gameTemp._bondActionUse = null;
+    };
+
+    // Bond: Bencao Divina — chance de recuperar o MP gasto no ataque que matou
+    // um inimigo. Um sorteio por ataque, mesmo matando varios em area. O popup
+    // sai no srpgShowResults que o SRPG_core chama logo depois do golpe.
+    var _Game_Action_apply_killMp = Game_Action.prototype.apply;
+    Game_Action.prototype.apply = function (target) {
+        var wasAlive = !!target && target.isAlive();
+        _Game_Action_apply_killMp.call(this, target);
+        var use = $gameTemp._bondActionUse;
+        var subject = this.subject();
+        if (!use || use.rolled || use.mp <= 0 || use.user !== subject || !subject.tagValue) return;
+        if (!wasAlive || !target.isEnemy() || !target.isDead() || !subject.isAlive()) return;
+        use.rolled = true;
+        if (Math.random() * 100 < subject.tagValue('bondKillMpRefundChance')) subject.gainMp(use.mp);
+    };
+
     //-------------------------------------------------------------------------
     // Bond Shimazu & Plotmon
     //-------------------------------------------------------------------------
 
-    // Bond: Anjo da Guarda — o alvo esta adjacente ao Tamer de algum bond
-    // ativo em que o subject e o Digimon.
-    function bondIsAdjacentToTamerOf(subject, target) {
-        if (!subject.isActor || !subject.isActor() || !$gameSystem.isSRPGMode()) return false;
-        var targetEvent = bondEventOfBattler(target);
-        if (!targetEvent) return false;
-        return $gameSystem.bondPairKeysForActor(subject.actorId()).some(function (key) {
-            if (key.role !== 'digimon' || !$gameSystem.isBondPairActive(key.pairIndex)) return false;
-            var tamerEvent = bondEventOfBattler($gameActors.actor($gameSystem.bondPair(key.pairIndex).tamerId));
-            return !!tamerEvent && $gameMap.distTo(targetEvent.posX(), targetEvent.posY(), tamerEvent.posX(), tamerEvent.posY()) === 1;
-        });
-    }
+    // Bond: Bencao — +X% de EXP na acao em que o ator usou uma habilidade que
+    // nao da dano (tipo de dano nenhum, cura de HP ou cura de MP). Entra na
+    // taxa final de EXP para a janela de resultado mostrar o mesmo valor que o
+    // ator recebe.
+    var BOND_DAMAGE_TYPES = [1, 2, 5, 6]; // dano em HP/MP, drenar HP/MP
+    var _Game_Actor_finalExpRate_bond = Game_Actor.prototype.finalExpRate;
+    Game_Actor.prototype.finalExpRate = function () {
+        var rate = _Game_Actor_finalExpRate_bond.call(this);
+        var use = $gameTemp && $gameTemp._bondActionUse;
+        if (!use || use.user !== this || !this.tagValue || !$gameSystem.isSRPGMode()) return rate;
+        if (!DataManager.isSkill(use.item) || BOND_DAMAGE_TYPES.indexOf(use.item.damage.type) >= 0) return rate;
+        return rate * (1 + this.tagValue('bondExpRateNonDamage') / 100);
+    };
 
     // Bond: Aureola — slot extra de Chapeu (etype 6) para o Tamer. Ao
     // contrario dos outros bonus, o slot existe sempre depois da escolha (o
@@ -1875,6 +1895,7 @@
     Game_System.prototype.startSRPG = function () {
         this._bondMotivadoStartDone = false;
         $gameTemp._bondExtraTurnUser = null;
+        $gameTemp._bondActionUse = null;
         _Game_System_startSRPG.call(this);
     };
 

@@ -2,8 +2,8 @@
 // DT_AgentFaint.js
 //=============================================================================
 /*:
- * @plugindesc v1.0 Desmaio dos agentes: quando o HP chega a 0 por qualquer
- * fonte, o agente recebe o estado de desmaio na hora.
+ * @plugindesc v1.1 Desmaio dos agentes: quando o HP chega a 0 por qualquer
+ * fonte, o agente recebe o estado de desmaio na hora. Quem desmaia vira para baixo.
  * @author Walter
  *
  * @help
@@ -29,6 +29,15 @@
  * O estado 19 continua resistindo a Morte; este plugin so poe o desmaio.
  * Levantar continua igual: o estado 20 sai quando o agente recebe uma acao e
  * fica com HP acima de 0 (Custom Respond Effect do estado 20).
+ *
+ * ============================================================================
+ * Direcao ao desmaiar (v1.1)
+ * ============================================================================
+ *
+ * No momento em que uma unidade (agente ou inimigo) recebe um estado com
+ * <idleMotion:caido> (20 "Desmaiou" e 26 "Desmaiou - Inimigo"), ela vira para
+ * baixo no mapa. So acontece na hora do desmaio: depois disso a direcao fica
+ * livre para mudar normalmente (ex.: ao levantar e andar).
  *
  * Fora do modo SRPG nada muda. Colocar depois dos plugins SRPG.
  */
@@ -85,5 +94,27 @@
     Game_Battler.prototype.refresh = function () {
         _Game_Battler_refresh.apply(this, arguments);
         this.dtCheckAgentFaint();
+    };
+
+    //-------------------------------------------------------------------------
+    // Vira para baixo ao desmaiar
+    //-------------------------------------------------------------------------
+    var DIRECTION_DOWN = 2;
+
+    function isFaintPoseState(stateId) {
+        var state = $dataStates[stateId];
+        var motion = state && state.meta.idleMotion;
+        return typeof motion === 'string' && motion.trim().toLowerCase() === 'caido';
+    }
+
+    // addNewState so roda quando o estado entra de verdade, entao reaplicar o
+    // desmaio em quem ja esta caido nao mexe na direcao.
+    var _Game_BattlerBase_addNewState = Game_BattlerBase.prototype.addNewState;
+    Game_BattlerBase.prototype.addNewState = function (stateId) {
+        _Game_BattlerBase_addNewState.apply(this, arguments);
+        if (!$gameSystem || !$gameSystem.isSRPGMode() || !isFaintPoseState(stateId)) return;
+        var event = this.event();
+        // Direto no campo: setDirection e ignorado com "Direcao Fixa" ligada.
+        if (event) event._direction = DIRECTION_DOWN;
     };
 })();
