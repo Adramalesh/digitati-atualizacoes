@@ -703,7 +703,7 @@
   "js/plugins/DT_EnemyTurnPopupWait.js": "e6f1865f32878be0c7ca25862c4a6ee5a154b6de",
   "js/plugins/DT_EventAggro.js": "245807f90be1f9c5eaec17aa789fd6077cc7982a",
   "js/plugins/DT_ExpLevelScale.js": "9a8ea52aeaf5e11c953095d7b768a373ae167b94",
-  "js/plugins/DT_FieldHud.js": "696e4a1c2fd8d2e95b753efd1cce14bf3f46c4dc",
+  "js/plugins/DT_FieldHud.js": "8e8819bf2e8d9dea8f002b930de1da34036f1b3b",
   "js/plugins/DT_ForceActionFix.js": "015c255b9ca142a61e3179ee2a4eb6ed3d71b738",
   "js/plugins/DT_GitHubUpdate.js": "e5e675a098f65c198768e93cefce14455b70ce4e",
   "js/plugins/DT_GlossaryMenu.js": "e414572116672eaf377e2504bbd248c7442f534e",

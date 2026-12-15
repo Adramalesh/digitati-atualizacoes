@@ -2,7 +2,7 @@
 // DT_FieldHud.js
 //=============================================================================
 /*:
- * @plugindesc v1.2 Avisos de batalha no mapa (efeitos de campo, Ventania,
+ * @plugindesc v1.3 Avisos de batalha no mapa (efeitos de campo, Ventania,
  * reforcos, Victory Chain, terreno...) no Visual DigiTati. Paineis
  * configuraveis no Gerenciador de Plugins.
  * @author Walter
@@ -559,7 +559,17 @@
     Scene_Map.prototype.createAllWindows = function () {
         _Scene_Map_createAllWindows.call(this);
         this._dtFieldHud = new Window_DTFieldHud();
-        this.addWindow(this._dtFieldHud);
+        // Fora da camada de janelas, logo abaixo dela: fica sobre o mapa e as
+        // imagens, mas atras de toda janela (habilidades, itens, comandos,
+        // mensagens) e dos fundos/cabecalhos que outros plugins poem entre o
+        // mapa e a camada de janelas.
+        var layer = this._windowLayer;
+        var index = layer ? this.children.indexOf(layer) : -1;
+        if (index >= 0) {
+            this.addChildAt(this._dtFieldHud, index);
+        } else {
+            this.addWindow(this._dtFieldHud);
+        }
     };
 
     //=========================================================================
