@@ -435,10 +435,21 @@
             this._tick = REFRESH_FRAMES;
             this.dtSync();
         }
+        this.visible = this._cards.length > 0 && !this.dtCovered();
         if (this._enter < 12) {
             this._enter++;
             this.contentsOpacity = 255 * this._enter / 12;
         }
+    };
+
+    // Lista de habilidades ou de itens aberta: o painel apareceria pelas
+    // frestas e pelo fundo translucido dela.
+    Window_DTFieldHud.prototype.dtCovered = function () {
+        var scene = SceneManager._scene;
+        if (!scene) return false;
+        return [scene._skillWindow, scene._itemWindow].some(function (win) {
+            return !!win && win.visible && win.openness > 0;
+        });
     };
 
     Window_DTFieldHud.prototype.dtSync = function () {
@@ -461,8 +472,7 @@
         var wasEmpty = this._cards.length === 0;
         this._signature = signature;
         this._cards = cards;
-        this.visible = cards.length > 0;
-        if (!this.visible) return;
+        if (cards.length === 0) return;
         this.dtLayout();
         if (wasEmpty) {
             this._enter = 0;
