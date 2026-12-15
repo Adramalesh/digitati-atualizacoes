@@ -3,7 +3,7 @@
 //=============================================================================
 /*:
  * @plugindesc v1.0 Perfect Impression (Laco Luxuoso): aliado perto errou uma
- * habilidade? Pergunta se quer refaze-la com acerto garantido e sem custo.
+ * habilidade de alvo unico? Pergunta se quer refaze-la sem errar e sem custo.
  * @author Walter
  *
  * @param Question
@@ -23,7 +23,7 @@
  * @text Animacao
  * @type animation
  * @desc Toca em quem usa o equipamento ao ativar (0 = nenhuma).
- * @default 52
+ * @default 306
  *
  * @param Basic Attack
  * @text Ataque basico conta
@@ -54,8 +54,8 @@
  * Como funciona
  * ============================================================================
  *
- * Quando um aliado usa uma habilidade no turno dele e ela erra (errou ou o
- * alvo esquivou), e alguem com o equipamento esta a ate N espacos dele,
+ * Quando um aliado usa uma habilidade de alvo unico no turno dele e ela erra
+ * (errou ou o alvo esquivou), e alguem com o equipamento esta a ate N espacos dele,
  * aparece a pergunta. Com "Sim", a habilidade e refeita na hora:
  *
  *  - acerto garantido: nao erra, o alvo nao esquiva, nao reflete e nao troca
@@ -69,15 +69,17 @@
  * Um uso por batalha para cada unidade equipada. O uso fica no save e volta
  * ao comecar outra batalha. Quem ativa nao gasta o turno.
  *
- * Em area, so refaz em quem nao levou nenhum golpe (quem ja foi atingido nao
- * leva dano de novo). Em habilidade de varios golpes, so conta como erro se
- * todos erraram naquele alvo.
+ * Em habilidade de varios golpes, so conta como erro se todos erraram.
  *
- * Nao conta: item, contra-ataque, golpe contra aliado e, por padrao, o comando
- * Atacar (parametro Ataque basico conta).
+ * Nao conta: habilidade em area (<srpgAreaRange> acima de 0), item,
+ * contra-ataque, golpe contra aliado e, por padrao, o comando Atacar
+ * (parametro Ataque basico conta).
  *
  * O evento comum da habilidade (ex.: golpes em sequencia de Momiji Oroshi e
  * Esgrima) ja rodou na primeira vez e nao roda de novo.
+ *
+ * A animacao padrao e a 306 "Perfect Impression" (borboletas, folha
+ * img/animations/DT_PerfectButterflies.png). Da para editar no Criador.
  *
  * Deixe por ultimo na lista, abaixo do DT_DualSeed: o acerto garantido passa
  * por cima de todos os outros calculos de acerto e esquiva.
@@ -95,7 +97,7 @@
     var QUESTION = textParam('Question', 'Ativar Perfect Impression?');
     var YES_TEXT = textParam('Yes Text', 'Sim');
     var NO_TEXT = textParam('No Text', 'Não');
-    var ANIMATION = Number(textParam('Animation', '52')) || 0;
+    var ANIMATION = Number(textParam('Animation', '306')) || 0;
     var BASIC_ATTACK = textParam('Basic Attack', 'false') === 'true';
     var INCLUDE_WEARER = textParam('Include Wearer', 'false') === 'true';
     var FAINT_STATES = textParam('Faint States', '20,26').split(',')
@@ -179,10 +181,9 @@
 
     //=========================================================================
     // Acompanha a habilidade na fila do mapa
-    //  Uma habilidade em area vira um golpe por alvo: o primeiro com a acao
-    //  normal e os outros com a copia escondida (SRPG_AoEAnimation).
+    //  O ataque extra por AGI entra na fila como outro golpe da mesma acao.
     //=========================================================================
-    var _group = null;      // { user, item, entries, counters }
+    var _group = null;      // { user, target, itemId, hit, miss, counters }
     var _current = null;    // golpe da fila que esta sendo aplicado
     var _pending = null;    // pergunta em andamento
     var _redoUser = null;   // refazendo: useItem dele nao cobra nada
@@ -201,6 +202,7 @@
         if (data.dtPerfect || data.counter || data.dtCounter) return false;
         if (!user.isActor() || !action.isSkill() || !action.item()) return false;
         if (user.event() !== $gameTemp.activeEvent()) return false;
+        if (Number(action.item().meta.srpgAreaRange) > 0) return false;
         return BASIC_ATTACK || action.item().id !== user.attackSkillId();
     }
 
@@ -213,21 +215,19 @@
         if (_group || !isTracked(data)) return;
         _group = {
             user: data.user,
+            target: data.target,
             itemId: data.action.item().id,
-            entries: [],
+            hit: false,
+            miss: false,
             counters: Object.assign({}, data.user._stateCounter)
         };
     }
 
     function record(target) {
-        var entry = _group.entries.filter(function (e) { return e.target === target; })[0];
-        if (!entry) {
-            entry = { target: target, hit: false, miss: false };
-            _group.entries.push(entry);
-        }
+        if (target !== _group.target) return;
         var result = target.result();
-        if (result.isHit()) entry.hit = true;
-        else if (result.missed || result.evaded) entry.miss = true;
+        if (result.isHit()) _group.hit = true;
+        else if (result.missed || result.evaded) _group.miss = true;
     }
 
     var _Game_Action_apply = Game_Action.prototype.apply;
@@ -236,26 +236,24 @@
         if (_current && _current.action === this && _current.target === target) record(target);
     };
 
-    // A habilidade terminou em todos os alvos: errou algum e da para refazer?
+    // A habilidade terminou: errou e da para refazer?
     function closeGroup() {
         var group = _group;
         _group = null;
         var user = group.user;
-        if (!user.canMove() || !isStanding(user)) return;
-        var targets = group.entries.filter(function (entry) {
-            var event = entry.target.event();
-            return entry.miss && !entry.hit && entry.target.isAlive() &&
-                event && !event.isErased() && entry.target.isActor() !== user.isActor();
-        }).map(function (entry) { return entry.target; });
-        if (!targets.length) return;
+        var target = group.target;
+        if (!group.miss || group.hit || target.isActor() === user.isActor()) return;
+        if (!user.canMove() || !isStanding(user) || !target.isAlive()) return;
+        var event = target.event();
+        if (!event || event.isErased()) return;
         var wearer = findWearer(user);
         if (!wearer) return;
         _pending = {
             stage: 'wait',
             user: user,
+            target: target,
             itemId: group.itemId,
             counters: group.counters,
-            targets: targets,
             wearer: wearer,
             answer: false
         };
@@ -266,7 +264,7 @@
     //=========================================================================
     function questionList(pending) {
         // Do lado da tela oposto ao de quem errou e do alvo, para nao cobri-los.
-        var y = (pending.user.event().screenY() + pending.targets[0].event().screenY()) / 2;
+        var y = (pending.user.event().screenY() + pending.target.event().screenY()) / 2;
         var position = y > Graphics.boxHeight / 2 ? 0 : 2;
         function line(code, indent, parameters) {
             return { code: code, indent: indent, parameters: parameters };
@@ -330,19 +328,11 @@
         restoreCounters(user, pending.counters);
         var action = new Game_Action(user);
         action.setSkill(pending.itemId);
-        var hidden = action.createAoERepeatedAction();
-        action._dtPerfect = hidden._dtPerfect = true;
-        // Alvos da animacao: so quem foi errado (lista vazia = alvo unico).
-        var area = pending.targets.length < 2 ? [] : pending.targets.map(function (target) {
-            return { item: action.item(), event: target.event() };
-        });
-        for (var i = pending.targets.length - 1; i >= 0; i--) {
-            var act = i === 0 ? action : hidden;
-            scene.srpgAddMapSkill(act, user, pending.targets[i], true);
-            scene._srpgSkillList[0].dtPerfect = { area: area };
-        }
+        action._dtPerfect = true;
+        scene.srpgAddMapSkill(action, user, pending.target, true);
+        scene._srpgSkillList[0].dtPerfect = true;
         user._actions.unshift(action); // sai no fim do golpe (removeCurrentAction)
-        var event = pending.targets[0].event();
+        var event = pending.target.event();
         $gameTemp.setAutoMoveDestinationValid(true);
         $gameTemp.setAutoMoveDestination(event.posX(), event.posY());
     }
@@ -391,22 +381,19 @@
     // Fila do mapa
     //=========================================================================
     // 'start' do golpe refeito: sempre pode usar e nao paga nada (useItem).
-    function startRedo(scene, data, fn) {
+    function startRedo(data, fn) {
         var user = data.user;
         var item = data.action.item();
         var hadOwn = Object.prototype.hasOwnProperty.call(user, 'canUse');
         var canUse = user.canUse;
-        var area = $gameTemp._originalAreaTargets;
         user.canUse = function (it) {
             return it === item || canUse.call(this, it);
         };
-        $gameTemp._originalAreaTargets = data.dtPerfect.area;
         _redoUser = user;
         try {
             return fn();
         } finally {
             _redoUser = null;
-            $gameTemp._originalAreaTargets = area;
             if (hadOwn) user.canUse = canUse;
             else delete user.canUse;
         }
@@ -427,7 +414,7 @@
             return _Scene_Map_srpgInvokeMapSkill.apply(scene, args);
         }
         if (data.dtPerfect) {
-            if (phase === 'start') return startRedo(this, data, invoke);
+            if (phase === 'start') return startRedo(data, invoke);
             // O evento comum da habilidade ja rodou na primeira vez.
             if (phase === 'global') data.phase = 'end';
             return invoke();
