@@ -2,7 +2,7 @@
 // DT_AttractTarget.js
 //=============================================================================
 /*:
- * @plugindesc v1.0 Unidades que atraem a IA inimiga (ex.: Motivado do
+ * @plugindesc v1.1 Unidades que atraem a IA inimiga (ex.: Motivado do
  * Buraimon/Butenmon). Abaixo do DT_SmartAI.
  * @author Walter
  *
@@ -14,11 +14,12 @@
  * @default 20
  *
  * @param Chance por contador
- * @desc Chance (%) a mais por contador do estado abaixo.
+ * @desc Chance (%) a mais por contador do estado abaixo. 0 = o
+ * contador nao muda a chance.
  * @type number
  * @decimals 1
  * @min 0
- * @default 2
+ * @default 0
  *
  * @param Estado do contador
  * @desc Estado cujo contador (YEP_BuffsStatesCore) aumenta a chance.
@@ -73,7 +74,7 @@
  *    longe que o oponente mais proximo.
  *
  * Chance = Chance base + Chance por contador x contador do estado
- * (padrao: 20% + 2% por contador do Motivado, no maximo 100%).
+ * (padrao: 20% fixos; Chance por contador 0, o Motivado nao aumenta).
  *
  * O sorteio e feito uma vez por decisao e reaproveitado em todas as casas,
  * habilidades e no DT_SmartAI. Por isso 20% e 20% de verdade.
@@ -117,7 +118,7 @@
 
     var params = PluginManager.parameters('DT_AttractTarget');
     var BASE = numberParam(params['Chance base'], 20) / 100;
-    var PER_COUNTER = numberParam(params['Chance por contador'], 2) / 100;
+    var PER_COUNTER = numberParam(params['Chance por contador'], 0) / 100;
     var COUNTER_STATE = numberParam(params['Estado do contador'], 155);
     var MULTIPLIER = Math.max(1, numberParam(params['Multiplicador'], 2));
     var WALK = String(params['Atrair no andar'] || 'true') === 'true';

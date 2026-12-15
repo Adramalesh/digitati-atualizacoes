@@ -2,7 +2,7 @@
 // DT_BattleAnnounce.js
 //=============================================================================
 /*:
- * @plugindesc v1.2 Avisos e mensagens do combate no Visual DigiTati: turno,
+ * @plugindesc v1.3 Avisos e mensagens do combate no Visual DigiTati: turno,
  * "Vitoria!", caixa de mensagem/escolhas e Game Over.
  * @author Walter
  *
@@ -59,6 +59,10 @@
  *                 nome (YEP_MessageCore) usam o painel do D-Terminal, na
  *                 batalha e fora dela (cada um com o seu parametro). O
  *                 rosto ganha um cartao com moldura atras.
+ *   Icone         \BICON[n] no texto da mensagem poe o icone n num selo
+ *                 em cima da borda da caixa (a esquerda, depois do nome;
+ *                 com a caixa no alto da tela, na borda de baixo).
+ *                 Ex.: \BICON[5319]Ativar Neko Neko Punch?
  *   Game Over     A arte de img/system/GameOver.png continua no fundo, mais
  *                 escura, com o painel "Fim de Jogo" por cima.
  *
@@ -372,6 +376,89 @@
             if (this._dtFaceFrame) updateFaceFrame(this, on);
         };
     }
+
+    //=========================================================================
+    // Icone na borda da mensagem: \BICON[n] no texto
+    //=========================================================================
+    // Selo com o icone n em cima da borda de cima, a esquerda (depois da
+    // caixa de nome, se houver); com a caixa no alto da tela, na borda de
+    // baixo. Vale ate a proxima mensagem ou a caixa fechar.
+    // Ex.: \BICON[5319]Ativar Neko Neko Punch?
+
+    var BORDER_ICON_BOX = 44;
+    var BORDER_ICON_X = 18;
+    var BORDER_ICON_Y = 4;
+    var BORDER_ICON_POP = 10;
+
+    var _Window_Message_startMessage = Window_Message.prototype.startMessage;
+    Window_Message.prototype.startMessage = function () {
+        this._dtBorderIcon = 0;
+        _Window_Message_startMessage.call(this);
+    };
+
+    var _Window_Message_processEscapeCharacter = Window_Message.prototype.processEscapeCharacter;
+    Window_Message.prototype.processEscapeCharacter = function (code, textState) {
+        if (code === 'BICON') {
+            this._dtBorderIcon = this.obtainEscapeParam(textState) || 0;
+            return;
+        }
+        _Window_Message_processEscapeCharacter.call(this, code, textState);
+    };
+
+    function borderIconBitmap(win, iconIndex) {
+        var size = BORDER_ICON_BOX;
+        var bitmap = new Bitmap(size, size);
+        var theme = UI.windowTheme ? UI.windowTheme(win) : null;
+        var color = theme && theme.color ? theme.color : UI.ACCENT;
+        UI.fillRoundRect(bitmap, 2, 2, size - 4, size - 4, 10, 'rgba(8, 16, 34, 0.97)', color, 2);
+        UI.drawCorners(bitmap, 5, 5, size - 10, size - 10, 7, color);
+        UI.drawIconScaled(bitmap, iconIndex, (size - 32) / 2, (size - 32) / 2, 32);
+        return bitmap;
+    }
+
+    function updateBorderIcon(win) {
+        var iconIndex = win._dtBorderIcon || 0;
+        var sprite = win._dtBorderIconSprite;
+        if (!iconIndex && !sprite) return;
+        if (!sprite) {
+            sprite = new Sprite();
+            sprite.anchor.x = 0.5;
+            sprite.anchor.y = 0.5;
+            win._dtBorderIconSprite = sprite;
+            win.addChild(sprite);
+        }
+        if (!iconIndex || !win.visible || !win.isOpen()) {
+            sprite.visible = false;
+            sprite._dtPop = 0;
+            return;
+        }
+        if (sprite._dtIcon !== iconIndex) {
+            sprite._dtIcon = iconIndex;
+            sprite._dtPop = 0;
+            sprite.bitmap = borderIconBitmap(win, iconIndex);
+        }
+        sprite.visible = true;
+        if (sprite._dtPop < BORDER_ICON_POP) sprite._dtPop++;
+        var t = sprite._dtPop / BORDER_ICON_POP;
+        var ease = 1 - Math.pow(1 - t, 3);
+        sprite.scale.x = sprite.scale.y = 0.6 + 0.4 * ease;
+        sprite.opacity = 255 * t;
+        var half = BORDER_ICON_BOX / 2;
+        var x = BORDER_ICON_X + half;
+        var name = win._nameWindow;
+        if (name && name.visible && name.openness > 0) {
+            x = Math.max(x, name.x - win.x + name.width + 8 + half);
+        }
+        sprite.x = x;
+        // Caixa colada no alto da tela: o selo vai para a borda de baixo.
+        sprite.y = win.y < half ? win.height - BORDER_ICON_Y : BORDER_ICON_Y;
+    }
+
+    var _Window_Message_update = Window_Message.prototype.update;
+    Window_Message.prototype.update = function () {
+        _Window_Message_update.call(this);
+        updateBorderIcon(this);
+    };
 
     if (_battleMessages || _mapMessages) {
         var _Scene_Map_createMessageWindow = Scene_Map.prototype.createMessageWindow;
