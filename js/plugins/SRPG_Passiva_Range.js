@@ -53,7 +53,7 @@
  * 
  * Atualização:
  * 
- * Botas ao Vento: 15% de evasão se o alcance for 3 ou mais.
+ * Botas ao Vento: 10% de evasão se o alcance for 3 ou mais.
  * 
  * v1.1:
  * - As passivas são aplicadas quando o inimigo começa o ataque, já na casa
