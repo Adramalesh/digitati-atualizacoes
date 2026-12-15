@@ -3,7 +3,7 @@
  "arquivos": {
   "data/Actors.json": "af84c00f49eaec6aede955dfbeb7ef91027d1e86",
   "data/Animations.json": "8d3f517dc06f2bdd03fc11620fb6bcff34bf670c",
-  "data/Armors.json": "faafd7f2eb6e808ce1bce00f80de3981aa425fbd",
+  "data/Armors.json": "a3fb1919ea1e129dfeb0b2a5dcb56a53d194e514",
   "data/BattleHUD.json": "6a621746c456076383c360595b7c536ba9583e77",
   "data/Classes.json": "a66f9f018f71a199ccbc8eef126febcc0b5b44b4",
   "data/CommonEvents.json": "d8c4e7dcb3528c941d7babc68a0002df5eff864b",
@@ -847,7 +847,7 @@
   "js/plugins/SRPG_MouseOperation.js": "3627f46b3db27427dbe9a29c3b6be383528fb4ad",
   "js/plugins/SRPG_MoveAfterAction.js": "a06a6849f7d8b59410938e0f53a377649a622f51",
   "js/plugins/SRPG_MoveMethod.js": "45968bdd95a37d1b892ff58e0bc76b12028887a9",
-  "js/plugins/SRPG_Passiva_Range.js": "209156fdf11e1151cae342ad22f563625339106e",
+  "js/plugins/SRPG_Passiva_Range.js": "b74fbd8273cf5d2ebdb1ec70a643e7ff317749ad",
   "js/plugins/SRPG_PhaseSwitches.js": "bb34f788bbb6447b824eb0f7dc545e83cebcc49e",
   "js/plugins/SRPG_PositionEffects.js": "65aa15797b1e6625f38b8cddd07fddb922abd112",
   "js/plugins/SRPG_Prediction.js": "e8999a089b424383850aa03fb5129e5391b5a19b",
