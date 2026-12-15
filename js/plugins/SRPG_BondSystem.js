@@ -492,7 +492,68 @@
     // estiver em modo SRPG). Base de "isBondPairActive" — qualquer bonus de
     // bond (passivo ou skill) so vale enquanto os dois lados do par
     // estiverem aqui dentro.
+    //
+    // states() consulta isto a cada chamada (barra de HP, IA, auras: milhares
+    // de vezes por quadro). O resultado fica guardado ate o proximo quadro ou
+    // ate algo que muda quem esta vivo/implantado ou os nos escolhidos. Fica
+    // fora do $gameSystem para nao ir ao save.
+    var _bondMemo = null;
+    var _bondMemoDepth = 0;
+
+    function bondMemoClear() {
+        _bondMemo = null;
+    }
+
+    function bondMemo(system) {
+        if (!_bondMemo || _bondMemo.system !== system) {
+            _bondMemo = { system: system, ids: null, states: {} };
+        }
+        return _bondMemo;
+    }
+
+    function bondClearsMemo(proto, names) {
+        names.forEach(function (name) {
+            var original = proto[name];
+            if (typeof original !== 'function') return;
+            proto[name] = function () {
+                bondMemoClear();
+                try {
+                    return original.apply(this, arguments);
+                } finally {
+                    bondMemoClear();
+                }
+            };
+        });
+    }
+
+    bondClearsMemo(Game_BattlerBase.prototype,
+        ['addNewState', 'eraseState', 'clearStates', 'die', 'revive', 'hide', 'appear']);
+    bondClearsMemo(Game_System.prototype,
+        ['setEventToUnit', 'clearData', 'pushSrpgAllActors', 'clearSrpgAllActors', 'startSRPG', 'endSRPG',
+            'addBondBattle', 'bondChooseNode']);
+
+    var _SceneManager_updateScene_bond = SceneManager.updateScene;
+    SceneManager.updateScene = function () {
+        bondMemoClear();
+        _SceneManager_updateScene_bond.call(this);
+    };
+
     Game_System.prototype.bondDeployedAliveActorIds = function () {
+        var memo = bondMemo(this);
+        if (memo.ids) return memo.ids;
+        _bondMemoDepth++;
+        try {
+            var ids = this.bondFindDeployedAliveActorIds();
+        } finally {
+            _bondMemoDepth--;
+        }
+        // Chamada feita de dentro do proprio calculo (isAlive -> passivas ->
+        // equips -> isBondPairActive): so a de fora guarda o resultado.
+        if (_bondMemoDepth === 0 && _bondMemo === memo) memo.ids = ids;
+        return ids;
+    };
+
+    Game_System.prototype.bondFindDeployedAliveActorIds = function () {
         var ids = [];
         if (!this.isSRPGMode()) return ids;
         this.srpgAllActors().forEach(function (eventId) {
@@ -533,6 +594,14 @@
     };
 
     Game_System.prototype.bondPassiveStatesForActor = function (actorId) {
+        var memo = bondMemo(this);
+        if (memo.states[actorId]) return memo.states[actorId];
+        var states = this.bondFindPassiveStatesForActor(actorId);
+        if (_bondMemoDepth === 0 && _bondMemo === memo) memo.states[actorId] = states;
+        return states;
+    };
+
+    Game_System.prototype.bondFindPassiveStatesForActor = function (actorId) {
         var states = [];
         // Um Tamer pode ter mais de um bond (par): cada um e somado
         // separadamente, nenhum bond "vaza" bonus para o outro.

@@ -480,9 +480,16 @@
     Sprite_hpGaugeSprite.prototype.update = function() {
         Sprite.prototype.update.call(this);
         if (this._battler !== null) {
-            if (this._hp !== this._battler.hp || this._mhp !== this._battler.mhp) {
-                this._hp = this._battler.hp;
-                this._mhp = this._battler.mhp;
+            // mhp recalcula estados, equipamentos e vinculos: so a cada 10
+            // quadros (cada unidade num quadro diferente) ou quando o HP muda.
+            var hp = this._battler.hp;
+            if (this._mhpWait === undefined) this._mhpWait = 0;
+            if (this._hp === hp && this._mhpWait-- > 0) return;
+            this._mhpWait = this._mhp === undefined ? Math.randomInt(10) : 9;
+            var mhp = this._battler.mhp;
+            if (this._hp !== hp || this._mhp !== mhp) {
+                this._hp = hp;
+                this._mhp = mhp;
                 this.refresh();
             }
         }

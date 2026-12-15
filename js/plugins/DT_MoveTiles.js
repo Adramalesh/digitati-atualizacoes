@@ -769,4 +769,22 @@
             $gameTemp.setResetMoveList(true);
         }
     };
+
+    //=========================================================================
+    // Ordem dos sprites do mapa
+    //=========================================================================
+
+    // O SRPG_core deixa mais de mil quadrados invisiveis no tilemap e o motor
+    // reordena tudo a cada quadro. A lista quase sempre ja esta em ordem: uma
+    // passada confere isso, e so ordena de novo quando algum sprite trocou.
+    var _Tilemap_sortChildren = Tilemap.prototype._sortChildren;
+    Tilemap.prototype._sortChildren = function () {
+        var list = this.children;
+        for (var i = 1; i < list.length; i++) {
+            if (!(this._compareChildOrder(list[i - 1], list[i]) <= 0)) {
+                _Tilemap_sortChildren.call(this);
+                return;
+            }
+        }
+    };
 })();

@@ -619,7 +619,13 @@
 
 	// finer control over passability checks
 	Game_CharacterBase.prototype.isSrpgCollidedWithEvents = function(x, y) {
-		var events = $gameMap.events();
+		// The pass tags scan every state, equip and skill of the unit, and this
+		// runs for every tile and direction: skip them when the tile is empty.
+		var activeEvent = $gameTemp.activeEvent();
+		var events = $gameMap.events().filter(function(event) {
+			return event !== activeEvent && !event.isErased() && event.pos(x, y);
+		});
+		if (events.length === 0) return false;
 		var friendType = $gameTemp.activeEvent().isType();
 		var opponentType = $gameTemp.activeEvent().isType() === 'actor' ? 'enemy' : 'actor';
 		var passFriends = $gameTemp.activeEvent().passFriends();
