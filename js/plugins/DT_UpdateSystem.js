@@ -3,7 +3,7 @@
 //=============================================================================
 
 /*:
- * @plugindesc v1.3 Updates, transferencias e melhorias de habilidade dos
+ * @plugindesc v1.4 Updates, transferencias e melhorias de habilidade dos
  * Digimons, cadastrados no Gerenciador de Plugins + cena com cartoes.
  * @author Digimon Tactics
  *
@@ -91,6 +91,7 @@
  *                                  mostra o nivel de maestria atual da skill.
  *       Visivel se a forma anterior conhece a skill X / se a switch Y estiver ON
  *       Copiar maestria: a nova forma recebe o nivel e os usos da skill
+ *       (deixe a variavel do nivel em 0 para ler o nivel real da forma anterior)
  *   Regras ....................... aplicadas UMA vez, depois das escolhas:
  *       passivas herdadas ("se switch 83 ON -> aprende 20"),
  *       aprendizado automatico ("se a forma anterior conhece 57 -> aprende 57"),
@@ -963,6 +964,65 @@ var DT_UpdateSystem = DT_UpdateSystem || {};
         $gameSystem._dtTransfersDone = $gameSystem._dtTransfersDone || {};
         $gameSystem._dtTransfersDone[transferKey(transfer)] = true;
         return learned;
+    };
+
+    //-------------------------------------------------------------------------
+    // Recuperacao da maestria em saves antigos (v1.4)
+    //-------------------------------------------------------------------------
+    // Ate a v1.3 algumas transferencias nao copiavam a maestria. A forma
+    // anterior continua guardando o nivel e os usos no save; aqui a nova forma
+    // sobe ate eles. Nunca diminui e roda uma unica vez por save.
+    function masteryPairs(transfer) {
+        var pairs = [];
+        transfer.options.forEach(function(o) {
+            if (o.copyMastery) pairs.push([o.skill, o.skill]);
+        });
+        transfer.rules.forEach(function(r) {
+            if (r.masteryFrom > 0) pairs.push([r.masteryFrom, r.masteryTo || r.masteryFrom]);
+        });
+        if (transfer.inheritAll && transfer.inheritMastery) {
+            lineSkills(transfer, []).forEach(function(id) { pairs.push([id, id]); });
+        }
+        return pairs;
+    }
+
+    function recoverPair(from, to, fromSkill, toSkill) {
+        var skill = $dataSkills[toSkill];
+        if (!skill || !$dataSkills[fromSkill] || !to.isLearnedSkill(toSkill)) return false;
+        var level = Math.min(from.skillMasteryLevel(fromSkill), skill.masteryMaxLevel);
+        var uses = from.skillMasteryUses(fromSkill);
+        var current = to.skillMasteryLevel(toSkill);
+        if (level < current || current >= skill.masteryMaxLevel) return false;
+        if (level === current && uses <= to.skillMasteryUses(toSkill)) return false;
+        to.setSkillMasteryLevel(toSkill, level);
+        to.setSkillMasteryUses(toSkill, uses);
+        return true;
+    }
+
+    DT_UpdateSystem.recoverMastery = function() {
+        if ($gameSystem._dtMasteryRecovered) return 0;
+        var count = 0;
+        TRANSFERS.forEach(function(transfer) {
+            // _data direto: nao cria atores que o save ainda nao tem.
+            var from = $gameActors._data[transfer.from];
+            var to = $gameActors._data[transfer.to];
+            if (!hasMastery(from) || !hasMastery(to)) return;
+            masteryPairs(transfer).forEach(function(pair) {
+                if (recoverPair(from, to, pair[0], pair[1])) count++;
+            });
+        });
+        $gameSystem._dtMasteryRecovered = true;
+        return count;
+    };
+
+    var _DataManager_extractSaveContents = DataManager.extractSaveContents;
+    DataManager.extractSaveContents = function(contents) {
+        _DataManager_extractSaveContents.call(this, contents);
+        try {
+            DT_UpdateSystem.recoverMastery();
+        } catch (e) {
+            console.error('DT_UpdateSystem: erro ao recuperar a maestria.', e);
+        }
     };
 
     //-------------------------------------------------------------------------
