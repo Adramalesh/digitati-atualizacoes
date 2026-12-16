@@ -20,13 +20,13 @@
  * @text Icones dos comandos
  * @desc simbolo=icone separados por ";". "ceN" = comando que chama o
  * Evento Comum N. "power" desenha o simbolo de desligar.
- * @default turnEnd=220; finish prepare=97; equipe=1655; item=176; ActorItems=135; equip=135; quest=87; deckEdit=914; status=84; status_custom=84; class=81; skill=79; formation=75; options=1604; save=1605; gameEnd=power; mushAchievements=4795; dtBattleLog=187; autoBattle=75; winLoseCondition=93; synthesis=219; ce16=886; ce15=186; ce32=882
+ * @default turnEnd=220; finish prepare=97; equipe=1655; item=176; ActorItems=135; equip=135; quest=87; deckEdit=914; status=84; status_custom=84; class=81; skill=79; formation=75; options=1604; save=1605; gameEnd=power; mushAchievements=4795; dtBattleLog=187; autoBattle=75; winLoseCondition=93; dtEscape=74; synthesis=219; ce16=886; ce15=186; ce32=882
  *
  * @param Command Descriptions
  * @text Descricoes dos comandos
  * @desc simbolo=texto separados por ";" (mostradas no painel da direita).
  * "ceN" = comando que chama o Evento Comum N.
- * @default item=Itens e consumíveis da bolsa.; ActorItems=Equipe itens nos seus personagens.; equip=Troque os equipamentos dos personagens.; quest=Acompanhe suas missões ativas e concluídas.; deckEdit=Monte e edite seus decks de cartas.; status=Veja os atributos dos personagens.; status_custom=Veja os atributos dos personagens.; ce16=Gerencie os Agentes e seus Digimon parceiros.; ce15=Consulte o arquivo de Digimon e os vínculos.; ce32=E-mails, Site Desapega, cartas, Digipédia e dicas.; mushAchievements=Veja as conquistas desbloqueadas.; options=Som, controles e configurações do jogo.; save=Salve ou carregue o seu progresso.; gameEnd=Volte para a tela de título.; turnEnd=Encerre o turno da sua equipe.; finish prepare=Comece a batalha com a equipe escolhida.; equipe=Escolha quem vai para a batalha.; dtBattleLog=Histórico das ações desta batalha.; winLoseCondition=Condições de vitória e derrota.; autoBattle=Deixe a IA agir neste turno.; synthesis=Combine itens para criar novos.; formation=Mude a ordem do grupo.
+ * @default item=Itens e consumíveis da bolsa.; ActorItems=Equipe itens nos seus personagens.; equip=Troque os equipamentos dos personagens.; quest=Acompanhe suas missões ativas e concluídas.; deckEdit=Monte e edite seus decks de cartas.; status=Veja os atributos dos personagens.; status_custom=Veja os atributos dos personagens.; ce16=Gerencie os Agentes e seus Digimon parceiros.; ce15=Consulte o arquivo de Digimon e os vínculos.; ce32=E-mails, Site Desapega, cartas, Digipédia e dicas.; mushAchievements=Veja as conquistas desbloqueadas.; options=Som, controles e configurações do jogo.; save=Salve ou carregue o seu progresso.; gameEnd=Volte para a tela de título.; turnEnd=Encerre o turno da sua equipe.; finish prepare=Comece a batalha com a equipe escolhida.; equipe=Escolha quem vai para a batalha.; dtBattleLog=Histórico das ações desta batalha.; winLoseCondition=Condições de vitória e derrota.; dtEscape=Saia da luta e volte para onde estava antes dela.; autoBattle=Deixe a IA agir neste turno.; synthesis=Combine itens para criar novos.; formation=Mude a ordem do grupo.
  *
  * @param Hidden In Battle
  * @text Comandos escondidos na batalha
@@ -84,8 +84,8 @@
     var UI = window.DTUI;
     var params = PluginManager.parameters('DT_MainMenu');
 
-    var DEFAULT_ICONS = 'turnEnd=220; finish prepare=97; equipe=1655; item=176; ActorItems=135; equip=135; quest=87; deckEdit=914; status=84; status_custom=84; class=81; skill=79; formation=75; options=1604; save=1605; gameEnd=power; mushAchievements=4795; dtBattleLog=187; autoBattle=75; winLoseCondition=93; synthesis=219; ce16=886; ce15=186; ce32=882';
-    var DEFAULT_DESCRIPTIONS = 'item=Itens e consumíveis da bolsa.; ActorItems=Equipe itens nos seus personagens.; equip=Troque os equipamentos dos personagens.; quest=Acompanhe suas missões ativas e concluídas.; deckEdit=Monte e edite seus decks de cartas.; status=Veja os atributos dos personagens.; status_custom=Veja os atributos dos personagens.; ce16=Gerencie os Agentes e seus Digimon parceiros.; ce15=Consulte o arquivo de Digimon e os vínculos.; ce32=E-mails, Site Desapega, cartas, Digipédia e dicas.; mushAchievements=Veja as conquistas desbloqueadas.; options=Som, controles e configurações do jogo.; save=Salve ou carregue o seu progresso.; gameEnd=Volte para a tela de título.; turnEnd=Encerre o turno da sua equipe.; finish prepare=Comece a batalha com a equipe escolhida.; equipe=Escolha quem vai para a batalha.; dtBattleLog=Histórico das ações desta batalha.; winLoseCondition=Condições de vitória e derrota.; autoBattle=Deixe a IA agir neste turno.; synthesis=Combine itens para criar novos.; formation=Mude a ordem do grupo.';
+    var DEFAULT_ICONS = 'turnEnd=220; finish prepare=97; equipe=1655; item=176; ActorItems=135; equip=135; quest=87; deckEdit=914; status=84; status_custom=84; class=81; skill=79; formation=75; options=1604; save=1605; gameEnd=power; mushAchievements=4795; dtBattleLog=187; autoBattle=75; winLoseCondition=93; dtEscape=74; synthesis=219; ce16=886; ce15=186; ce32=882';
+    var DEFAULT_DESCRIPTIONS = 'item=Itens e consumíveis da bolsa.; ActorItems=Equipe itens nos seus personagens.; equip=Troque os equipamentos dos personagens.; quest=Acompanhe suas missões ativas e concluídas.; deckEdit=Monte e edite seus decks de cartas.; status=Veja os atributos dos personagens.; status_custom=Veja os atributos dos personagens.; ce16=Gerencie os Agentes e seus Digimon parceiros.; ce15=Consulte o arquivo de Digimon e os vínculos.; ce32=E-mails, Site Desapega, cartas, Digipédia e dicas.; mushAchievements=Veja as conquistas desbloqueadas.; options=Som, controles e configurações do jogo.; save=Salve ou carregue o seu progresso.; gameEnd=Volte para a tela de título.; turnEnd=Encerre o turno da sua equipe.; finish prepare=Comece a batalha com a equipe escolhida.; equipe=Escolha quem vai para a batalha.; dtBattleLog=Histórico das ações desta batalha.; winLoseCondition=Condições de vitória e derrota.; dtEscape=Saia da luta e volte para onde estava antes dela.; autoBattle=Deixe a IA agir neste turno.; synthesis=Combine itens para criar novos.; formation=Mude a ordem do grupo.';
 
     function parsePairs(text) {
         var map = {};
@@ -113,6 +113,7 @@
     var TOP = 12 + HEADER_H + 8;
     var FOOTER_H = 30;
     var ROW_H = 44;
+    var MIN_ROW_H = 36;
     var LOCK_ICON = 2530;
     var INTRO_FRAMES = 32;
     var OUTRO_FRAMES = 18;
@@ -468,7 +469,7 @@
     };
 
     Window_MenuCommand.prototype.lineHeight = function () {
-        return ROW_H;
+        return this._dtRowH || ROW_H;
     };
 
     Window_MenuCommand.prototype.standardFontSize = function () {
@@ -1271,6 +1272,9 @@
             var rq = this._SrpgMemberRequirementWindow;
             var cx = Math.floor((Graphics.boxWidth - cmd.width) / 2);
             var reqH = rq ? rq.height + 8 : 0;
+            // Linhas um pouco mais baixas quando nem todos os comandos cabem.
+            var fitRow = Math.floor((bottom - TOP - reqH - cmd.padding * 2) / Math.max(1, cmd.maxItems()));
+            cmd._dtRowH = Math.max(MIN_ROW_H, Math.min(ROW_H, fitRow));
             var cmdH = Math.min(cmd.windowHeight(), bottom - TOP - reqH);
             var cy = TOP + Math.max(0, Math.floor((bottom - TOP - cmdH - reqH) / 2));
             cmd.move(cx, cy, cmd.width, cmdH);
