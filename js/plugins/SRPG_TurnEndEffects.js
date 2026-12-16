@@ -2135,7 +2135,8 @@
 
             case 'DanoHP':
                 value = Math.floor(_evalFormula(eff.formula, unit, ev));
-                if (unit.isStateAffected(283)) {
+                // My Favorite (283): só o Veneno (2) vira cura
+                if (eff.stateId === 2 && unit.isStateAffected(283)) {
                     unit.gainHp(value);
                 } else {
                     unit.gainHp(-value);
