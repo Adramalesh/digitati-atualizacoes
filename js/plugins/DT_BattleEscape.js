@@ -2,7 +2,7 @@
 // DT_BattleEscape.js
 //=============================================================================
 /*:
- * @plugindesc v1.0 Comando "Sair da Luta" no menu da batalha SRPG: volta ao
+ * @plugindesc v1.1 Comando "Sair da Luta" no menu da batalha SRPG: volta ao
  * local de antes da luta, com tudo como estava. Requer DT_MainMenu acima.
  * @author DigiTati
  *
@@ -18,6 +18,11 @@
  * @text Aviso
  * @desc Linha menor, abaixo da pergunta.
  * @default Tudo volta a como era antes dela: EXP, itens e bits.
+ *
+ * @param Old Save Warning
+ * @text Aviso (save antigo)
+ * @desc No lugar do aviso, quando a luta veio de um save anterior ao plugin.
+ * @default Save antigo: você volta ao local, mas o que mudou na luta fica.
  *
  * @param Yes Text
  * @text Opção de sair
@@ -63,8 +68,13 @@
  * Proibir em uma luta
  *   <DT No Escape> na nota do mapa de batalha deixa o comando apagado.
  *
- * Salvar no preparo (ou na cena antes da luta) guarda a cópia junto no save. Num save antigo, feito no
- * meio de uma batalha, não há cópia e o comando fica apagado.
+ * Salvar no preparo (ou na cena antes da luta) guarda a cópia junto no save.
+ *
+ * Save antigo, feito dentro da luta antes deste plugin existir
+ *   Não há cópia. Se a luta começou por um inimigo ou conversa que guarda a
+ *   posição (Evento Comum 3), o jogador volta para ela, o Evento Comum 25
+ *   limpa a batalha como depois da vitória e o inimigo reaparece no mapa. O
+ *   que mudou na luta fica. Em luta de história o comando fica apagado.
  *
  * Ícone e descrição do comando (símbolo dtEscape) ficam no DT_MainMenu.
  */
@@ -92,6 +102,7 @@
     var COMMAND_NAME = paramText('Command Name', 'Sair da Luta');
     var QUESTION = paramText('Question', 'Sair da luta e voltar para onde você estava?');
     var WARNING = paramText('Warning', 'Tudo volta a como era antes dela: EXP, itens e bits.');
+    var OLD_SAVE_WARNING = paramText('Old Save Warning', 'Save antigo: você volta ao local, mas o que mudou na luta fica.');
     var YES_TEXT = paramText('Yes Text', 'Sair');
     var NO_TEXT = paramText('No Text', 'Continuar lutando');
     var GRACE_FRAMES = paramNumber('Grace Frames', 180);
@@ -257,11 +268,133 @@
     };
 
     //=========================================================================
+    // Save antigo, sem copia: volta pela posicao que o Evento Comum 3 guardou
+    //=========================================================================
+
+    var CE_SAVE_POSITION = 3;
+    var CE_ADD_MEMBERS = 23;
+    var CE_BATTLE_RESET = 25;
+    var VAR_X = 24;
+    var VAR_Y = 25;
+    var VAR_MAP = 26;
+    var CODE_SWITCH = 121;
+    var CODE_SELF_SWITCH = 123;
+    // Switches do sistema de batalha, que o Evento Comum 25 (ou a propria
+    // luta) acerta. Qualquer outra e da historia e nao da para desfazer.
+    var SYSTEM_SWITCHES = [27, 28, 29, 35, 42, 44, 47, 53, 296];
+    // Grupo, itens, ouro e atributos mudados pelo proprio evento.
+    var REWARD_CODES = [125, 126, 127, 128, 129, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320];
+
+    var _oldSave = null;        // { key, back } da ultima consulta
+
+    function readMap(mapId) {
+        try {
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', 'data/Map%1.json'.format(mapId.padZero(3)), false);
+            xhr.overrideMimeType('application/json');
+            xhr.send();
+            return JSON.parse(xhr.responseText.replace(/^\uFEFF/, ''));
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Self switches que a pagina liga depois de comecar a luta neste mapa;
+    // null se ela nao leva a esta luta ou muda algo que nao da para desfazer.
+    function reversibleStart(page, battleMapId) {
+        var start = page.list.findIndex(isBattleStart);
+        if (start < 0 || page.trigger >= TRIGGER_AUTORUN) return null;
+        var target = 0;
+        var savesPosition = false;
+        var selfSwitches = [];
+        var safe = page.list.every(function (command, i) {
+            var p = command.parameters;
+            if (command.code === CODE_TRANSFER && i < start) target = p[0] === 0 ? p[1] : 0;
+            if (command.code === CODE_COMMON_EVENT) {
+                if (p[0] === CE_SAVE_POSITION && i < start) savesPosition = true;
+                return p[0] === CE_SAVE_POSITION || p[0] === CE_ADD_MEMBERS;
+            }
+            if (command.code === CODE_SELF_SWITCH && p[1] === 0) {
+                if (i < start) return false;
+                selfSwitches.push(p[0]);
+            }
+            if (command.code === CODE_SWITCH) {
+                for (var id = p[0]; id <= p[1]; id++) {
+                    if (SYSTEM_SWITCHES.indexOf(id) < 0) return false;
+                }
+            }
+            return REWARD_CODES.indexOf(command.code) < 0;
+        });
+        return safe && savesPosition && target === battleMapId ? selfSwitches : null;
+    }
+
+    function findWayBack() {
+        var mapId = Number($gameVariables.value(VAR_MAP)) || 0;
+        var map = mapId > 0 && mapId !== $gameMap.mapId() ? readMap(mapId) : null;
+        if (!map || !map.events) return null;
+        var back = {
+            mapId: mapId,
+            x: Number($gameVariables.value(VAR_X)) || 0,
+            y: Number($gameVariables.value(VAR_Y)) || 0,
+            selfSwitches: [],
+            touchEventId: 0
+        };
+        var found = false;
+        map.events.forEach(function (event) {
+            if (!event) return;
+            event.pages.forEach(function (page) {
+                var letters = reversibleStart(page, $gameMap.mapId());
+                if (!letters) return;
+                found = true;
+                letters.forEach(function (letter) {
+                    var key = [mapId, event.id, letter];
+                    if (!$gameSelfSwitches.value(key)) return;
+                    back.selfSwitches.push(key);
+                    if (page.trigger === TRIGGER_EVENT_TOUCH) back.touchEventId = event.id;
+                });
+            });
+        });
+        return found ? back : null;
+    }
+
+    function wayBack() {
+        var key = [$gameMap.mapId(), $gameVariables.value(VAR_MAP), $gameVariables.value(VAR_X),
+            $gameVariables.value(VAR_Y)].join();
+        if (!_oldSave || _oldSave.key !== key) _oldSave = { key: key, back: findWayBack() };
+        return _oldSave.back;
+    }
+
+    // Mesma saida da vitoria (fim da batalha, Evento Comum 25, transferencia),
+    // com a tela preta e sem recompensas.
+    function leaveOldSave(back) {
+        $gameSystem.endSRPG();
+        // Quadrados de implantacao, unidade ativa etc. ficam nele.
+        $gameTemp = new Game_Temp();
+        $gameMessage.clear();
+        $gameMap.events().forEach(function (event) {
+            event.clearStartingFlag();
+        });
+        back.selfSwitches.forEach(function (key) {
+            $gameSelfSwitches.setValue(key, false);
+        });
+        $gameScreen._brightness = 0;
+        $gameMap._interpreter.setup([
+            { code: CODE_COMMON_EVENT, indent: 0, parameters: [CE_BATTLE_RESET] },
+            { code: CODE_TRANSFER, indent: 0, parameters: [0, back.mapId, back.x, back.y, 0, 2] },
+            { code: 222, indent: 0, parameters: [] },
+            { code: 0, indent: 0, parameters: [] }
+        ], 0);
+        _pending = null;
+        startGrace(back.touchEventId);
+    }
+
+    //=========================================================================
     // Volta
     //=========================================================================
 
     function canEscape() {
-        return !!_battle && !($dataMap && $dataMap.meta && $dataMap.meta['DT No Escape']);
+        if ($dataMap && $dataMap.meta && $dataMap.meta['DT No Escape']) return false;
+        return !!_battle || !!wayBack();
     }
 
     function restore(snapshot) {
@@ -286,11 +419,7 @@
             $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y, $gamePlayer.direction(), 0);
             $gamePlayer.requestMapReload();
         }
-        if (snapshot.trigger === TRIGGER_EVENT_TOUCH) {
-            _graceFrames = GRACE_FRAMES;
-            _graceCounting = false;
-            _graceEventId = snapshot.eventId;
-        }
+        if (snapshot.trigger === TRIGGER_EVENT_TOUCH) startGrace(snapshot.eventId);
     }
 
     // Cena preta entre o menu e o mapa: troca os dados do jogo sem nenhuma
@@ -305,7 +434,12 @@
     Scene_DTBattleEscape.prototype.start = function () {
         Scene_Base.prototype.start.call(this);
         this._restored = !!_battle;
-        if (this._restored) restore(_battle);
+        if (this._restored) {
+            restore(_battle);
+        } else {
+            var back = wayBack();
+            if (back) leaveOldSave(back);
+        }
         SceneManager.goto(Scene_Map);
     };
 
@@ -324,6 +458,13 @@
     //=========================================================================
     // Tregua: os inimigos do mapa esperam o jogador se afastar
     //=========================================================================
+
+    function startGrace(eventId) {
+        if (!eventId) return;
+        _graceFrames = GRACE_FRAMES;
+        _graceCounting = false;
+        _graceEventId = eventId;
+    }
 
     function updateGrace() {
         // So conta depois do primeiro passo: parado, o jogador fica seguro.
@@ -430,7 +571,7 @@
         c.drawText(QUESTION, 4, 22, c.width - 8, 28, 'center');
         c.fontSize = 14;
         c.textColor = UI.MUTED;
-        c.drawText(WARNING, 4, 52, c.width - 8, 20, 'center');
+        c.drawText(_battle ? WARNING : OLD_SAVE_WARNING, 4, 52, c.width - 8, 20, 'center');
         this.resetFontSettings();
     };
 
