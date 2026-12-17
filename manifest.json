@@ -1,11 +1,11 @@
 {
  "formato": 1,
  "arquivos": {
-  "data/Actors.json": "af84c00f49eaec6aede955dfbeb7ef91027d1e86",
+  "data/Actors.json": "e42f54c10b7f311b291e6952c6baed16af73b86d",
   "data/Animations.json": "59b71ac17d0c5d9312b6be87afaf07ef966ee549",
   "data/Armors.json": "5f596c4574b86d8650c046605e4821c42bb7a2b0",
   "data/BattleHUD.json": "6a621746c456076383c360595b7c536ba9583e77",
-  "data/Classes.json": "a66f9f018f71a199ccbc8eef126febcc0b5b44b4",
+  "data/Classes.json": "0b934cb1671f2810e6461fc9a8b9b3d940f3ad93",
   "data/CommonEvents.json": "ce250ae300530fc1215f29125635f367727a280b",
   "data/DT_AnimScale.json": "ea7cf99b06c7f0b5fc2fc60a85ebc0f57f38e76f",
   "data/DT_CardFusion.json": "48605f21a4503ded92245bfaaeebf0b4c1545a07",
