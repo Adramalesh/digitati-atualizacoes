@@ -699,7 +699,14 @@
     var _Game_System_srpgTurnEnd = Game_System.prototype.srpgTurnEnd;
     Game_System.prototype.srpgTurnEnd = function () {
         this.bondUpdateStayedFlags();
+        // Sequencia de turno (Mira Certeira): a marca do alvo so vale enquanto
+        // _bondTurnSeq nao mudar, ou seja, durante o mesmo turno em que foi feita.
+        this._bondTurnSeq = (this._bondTurnSeq || 0) + 1;
         _Game_System_srpgTurnEnd.call(this);
+    };
+
+    Game_System.prototype.bondTurnSeq = function () {
+        return this._bondTurnSeq || 0;
     };
 
     Game_System.prototype.bondUpdateStayedFlags = function () {
@@ -714,7 +721,15 @@
             var last = actor._bondLastTurnPos;
             actor._bondStayedLastTurn = !!(last && last.x === x && last.y === y);
             actor._bondLastTurnPos = { x: x, y: y };
+            // Indomavel: fecha a contagem de evasoes do turno que terminou e
+            // zera o acumulador para o proximo (limitado em BOND_EVADE_CAP).
+            actor._bondEvadeLastTurn = Math.min(actor._bondEvadeThisTurn || 0, BOND_EVADE_CAP);
+            actor._bondEvadeThisTurn = 0;
         }, this);
+    };
+
+    Game_BattlerBase.prototype.bondEvadeLastTurnCount = function () {
+        return Math.min(this._bondEvadeLastTurn || 0, BOND_EVADE_CAP);
     };
 
     Game_BattlerBase.prototype.bondStayedLastTurn = function () {
@@ -900,6 +915,22 @@
         return count >= 4;
     }
 
+    // Distancia (Manhattan, via Game_Map.distTo) entre os eventos de dois
+    // battlers no mapa SRPG. Infinity se qualquer um nao tiver evento.
+    // Usado por Visao Materna (>=3), Mira Certeira (>=5) e Golpes Certeiro.
+    function bondDistBetween(a, b) {
+        if (!a || !b || !a.event || !b.event) return Infinity;
+        var ea = a.event();
+        var eb = b.event();
+        if (!ea || !eb) return Infinity;
+        return $gameMap.distTo(ea.posX(), ea.posY(), eb.posX(), eb.posY());
+    }
+
+    var BOND_VISAO_DIST = 3;   // Visao Materna I/II: bonus de dano a esta distancia ou mais
+    var BOND_MIRA_DIST = 5;    // Mira Certeira: acerto garantido a esta distancia ou mais
+    var BOND_MIRA_MARK_CRIT = 0.10; // +10% de critico de qualquer aliado no alvo marcado
+    var BOND_EVADE_CAP = 10;   // Indomavel: acumula ate 10 evasoes do turno passado
+
     // O ALVO esta adjacente (distancia 1) ao Tamer de ALGUM bond em que o
     // atacante e o lado "digimon" — usado por bonus tipo "Meu Servo, Comigo!"
     // (bonus de proteger/atacar quem esta perto do Tamer, nao de o Digimon
@@ -1037,6 +1068,11 @@
             if (subject.bondStayedLastTurn && subject.bondStayedLastTurn()) {
                 rate += subject.tagValue('bondStayedDamageRate') / 100;
             }
+            // Bond: Visao Materna I/II — bonus de dano so quando o alvo esta a
+            // 3 ou mais de distancia do atacante.
+            if (bondDistBetween(subject, target) >= BOND_VISAO_DIST) {
+                rate += subject.tagValue('bondDamageRateAtDist3') / 100;
+            }
             rate += bondTamerDmgFromDigimonLevel(subject);
             value = Math.round(value * Math.max(rate, 0));
         }
@@ -1071,6 +1107,74 @@
         return result;
     };
 
+    //-------------------------------------------------------------------------
+    // Bond: Golpes Certeiro (taxa de critico por distancia) e Mira Certeira
+    // (acerto garantido a 5+ de distancia + marca do alvo). A taxa de critico
+    // depende do ALVO (distancia / marca), entao vai em itemCri (nao em xparam).
+    //-------------------------------------------------------------------------
+
+    // Alvo marcado pela Mira Certeira neste turno (seq de turno guardada no
+    // proprio alvo). Qualquer aliado ganha +10% de critico contra ele.
+    function bondIsMiraMarked(target) {
+        return !!(target && $gameSystem && target._bondMiraMarkTurn !== undefined &&
+            target._bondMiraMarkTurn === $gameSystem.bondTurnSeq());
+    }
+
+    var _Game_Action_itemCri_bond = Game_Action.prototype.itemCri;
+    Game_Action.prototype.itemCri = function (target) {
+        var value = _Game_Action_itemCri_bond.call(this, target);
+        var subject = this.subject();
+        var item = this.item();
+        if (item && item.damage && item.damage.critical && subject && target) {
+            // Golpes Certeiro: +X% por 2 de distancia do alvo.
+            if (subject.tagValue) {
+                var per2 = subject.tagValue('bondCritRatePer2Dist');
+                if (per2) {
+                    var d = bondDistBetween(subject, target);
+                    if (isFinite(d)) value += per2 / 100 * Math.floor(d / 2);
+                }
+            }
+            // Mira Certeira: +10% de critico de qualquer aliado no alvo marcado.
+            if (subject.isActor && subject.isActor() && bondIsMiraMarked(target)) {
+                value += BOND_MIRA_MARK_CRIT;
+            }
+        }
+        return value;
+    };
+
+    // Mira Certeira: acerto garantido quando o atacante tem o state e o alvo
+    // esta a BOND_MIRA_DIST (5) ou mais de distancia. Consultado pelo
+    // DT_HitFormula (autoridade final do acerto), que carrega por ultimo.
+    Game_Action.prototype.bondMiraGuaranteedHit = function (target) {
+        var subject = this.subject();
+        if (!subject || !subject.tagValue || !this.isForOpponent()) return false;
+        if (!subject.tagValue('bondMiraAlwaysHit')) return false;
+        var d = bondDistBetween(subject, target);
+        return isFinite(d) && d >= BOND_MIRA_DIST;
+    };
+
+    // Conta evasoes do turno (Indomavel) e aplica a marca da Mira Certeira.
+    // Roda depois do apply padrao, com result() ja resolvido.
+    var _Game_Action_apply_bond = Game_Action.prototype.apply;
+    Game_Action.prototype.apply = function (target) {
+        _Game_Action_apply_bond.call(this, target);
+        if (!target || !target.isActor || !this.isForOpponent || !this.isForOpponent()) return;
+        var subject = this.subject();
+        // Marca da Mira Certeira: ao mirar um alvo a 5+ de distancia, marca-o
+        // ate o fim do turno (independe de acertar). Alvo pode ser ator ou inimigo.
+        if (subject && this.bondMiraGuaranteedHit && this.bondMiraGuaranteedHit(target)) {
+            target._bondMiraMarkTurn = $gameSystem.bondTurnSeq();
+        }
+        // Contagem de evasoes (Indomavel): ataque hostil incerto que nao
+        // conectou no Digimon conta como uma evasao do turno atual.
+        if (target.isActor() && !this.isCertainHit()) {
+            var r = target.result();
+            if (r && (r.missed || r.evaded)) {
+                target._bondEvadeThisTurn = (target._bondEvadeThisTurn || 0) + 1;
+            }
+        }
+    };
+
     // Evasao/critico extras quando o battler esta totalmente cercado, e
     // Accuracy extra quando nao se moveu na rodada anterior — condicionais,
     // por isso nao podem ser traits estaticos de state.
@@ -1084,6 +1188,15 @@
         if ((paramId === 1 || paramId === 2) && this.isActor && this.isActor() && this.tagValue && bondIsSurrounded(this)) {
             if (paramId === 1) value += this.tagValue('bondSurroundedEvaRate') / 100;
             if (paramId === 2) value += this.tagValue('bondSurroundedCritRate') / 100;
+        }
+        // Bond: Indomavel — evasao (xparam 1) e critico (xparam 2) crescem
+        // +5% por evasao dada no turno passado, ate BOND_EVADE_CAP (10) vezes.
+        if ((paramId === 1 || paramId === 2) && this.isActor && this.isActor() && this.tagValue) {
+            var evades = this.bondEvadeLastTurnCount ? this.bondEvadeLastTurnCount() : 0;
+            if (evades > 0) {
+                if (paramId === 1) value += this.tagValue('bondEvaPerEvade') / 100 * evades;
+                if (paramId === 2) value += this.tagValue('bondCritPerEvade') / 100 * evades;
+            }
         }
         if (paramId === 1 && this.isActor && this.isActor()) {
             value += bondTamerEvaFromHealthyDigimon(this);
@@ -1413,6 +1526,11 @@
                     range += this.tagValue('bondRangePlusLine');
                 } else if (skill.meta.srpgAreaType) {
                     range += this.tagValue('bondRangePlusArea');
+                }
+                // Bond: Instituicao Familiar — +alcance nas habilidades "Debug"
+                // do Senji (nome comeca com "Debug").
+                if (skill.name && /^debug/i.test(skill.name)) {
+                    range += this.tagValue('bondDebugSkillRangePlus');
                 }
             }
             return range;
