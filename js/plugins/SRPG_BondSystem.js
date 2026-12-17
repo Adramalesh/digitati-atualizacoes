@@ -3353,4 +3353,38 @@
 
     window.Scene_BondDetail = Scene_BondDetail;
 
+    //-------------------------------------------------------------------------
+    // DEBUG / TESTES — liberar TODOS os vinculos de uma vez
+    //-------------------------------------------------------------------------
+    // So funciona em playtest ("Testar" / menu de teste). Em build de release
+    // o comando e simplesmente ignorado, entao e seguro deixa-lo num evento
+    // permanente (ex.: no menu de Debug). Nao escolhe os nos por voce: apenas
+    // destrava os niveis e enche os pontos; as escolhas continuam suas na tela
+    // de Vinculo.
+
+    Game_System.prototype.unlockAllBondsForTest = function () {
+        if (!$gameTemp.isPlaytest()) return false;
+        // 1) Liga todas as switches de trava por capitulo (2002/2003/2004...).
+        Object.keys(_levelLocks).forEach(function (level) {
+            var sw = _levelLocks[level].switchId;
+            if (sw) $gameSwitches.setValue(sw, true);
+        });
+        // 2) Enche os pontos de todo par ate o ultimo limiar (nivel maximo).
+        var maxBattles = _levelThresholds[_levelThresholds.length - 1];
+        for (var i = 0; i < _bondPairs.length; i++) {
+            this.bondData(i).battles = maxBattles;
+        }
+        return true;
+    };
+
+    var _BondSystem_pluginCommand = Game_Interpreter.prototype.pluginCommand;
+    Game_Interpreter.prototype.pluginCommand = function (command, args) {
+        _BondSystem_pluginCommand.call(this, command, args);
+        if (command === 'BondUnlockAll' || command === 'LiberarVinculos') {
+            if ($gameSystem.unlockAllBondsForTest() && window.console) {
+                console.log('[Bond] Todos os vinculos liberados (apenas teste).');
+            }
+        }
+    };
+
 })();
