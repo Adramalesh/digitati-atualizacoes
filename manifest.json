@@ -3,7 +3,7 @@
  "arquivos": {
   "data/Actors.json": "b2d5005f98d7425edc0933ad1278fbd2490e72f4",
   "data/Animations.json": "59b71ac17d0c5d9312b6be87afaf07ef966ee549",
-  "data/Armors.json": "69552f9d58c8f79005ddd5990c277b6809871d50",
+  "data/Armors.json": "6a816bdabf2fd2e470d337eb8eca87200ed1da47",
   "data/BattleHUD.json": "6a621746c456076383c360595b7c536ba9583e77",
   "data/Classes.json": "0b934cb1671f2810e6461fc9a8b9b3d940f3ad93",
   "data/CommonEvents.json": "ce250ae300530fc1215f29125635f367727a280b",
@@ -11,7 +11,7 @@
   "data/DT_CardFusion.json": "48605f21a4503ded92245bfaaeebf0b4c1545a07",
   "data/DT_Opening.json": "e96e2997716a7e33f14dacd44411cb3458a8b7b4",
   "data/DataEX.json": "7e453988ca21b255132e2129ab00d53d83195fd6",
-  "data/Enemies.json": "469e133cf1baea0e55577d2d321cfbfc7efe7af2",
+  "data/Enemies.json": "63dd94b21f0983f3ccb3ebce60a1045daa60263f",
   "data/Items.json": "3d1ca131c829d3f49ec210b9020b8d19a0c10598",
   "data/Map001.json": "512733585c25788e9652de4b44e67e1caaae76ef",
   "data/Map002.json": "1d12ff9366bc7944cdac32eb9f13ec83c59206eb",
