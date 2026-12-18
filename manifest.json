@@ -1,7 +1,7 @@
 {
  "formato": 1,
  "arquivos": {
-  "data/Actors.json": "e42f54c10b7f311b291e6952c6baed16af73b86d",
+  "data/Actors.json": "b2d5005f98d7425edc0933ad1278fbd2490e72f4",
   "data/Animations.json": "59b71ac17d0c5d9312b6be87afaf07ef966ee549",
   "data/Armors.json": "cb2a2a11c2f4571b1083fb5d60098c47927fcfdf",
   "data/BattleHUD.json": "6a621746c456076383c360595b7c536ba9583e77",
@@ -11,7 +11,7 @@
   "data/DT_CardFusion.json": "48605f21a4503ded92245bfaaeebf0b4c1545a07",
   "data/DT_Opening.json": "e96e2997716a7e33f14dacd44411cb3458a8b7b4",
   "data/DataEX.json": "7e453988ca21b255132e2129ab00d53d83195fd6",
-  "data/Enemies.json": "3c9a9f49233b28430833779a91a2f5962e5891ca",
+  "data/Enemies.json": "b6651ab34d23f964886398d06178d297743574a9",
   "data/Items.json": "3d1ca131c829d3f49ec210b9020b8d19a0c10598",
   "data/Map001.json": "512733585c25788e9652de4b44e67e1caaae76ef",
   "data/Map002.json": "1d12ff9366bc7944cdac32eb9f13ec83c59206eb",
@@ -738,7 +738,7 @@
   "js/plugins/DT_ShopMenu.js": "f6ae019db8a5ccb1515683f012d6b466d45571e0",
   "js/plugins/DT_SkillInfo.js": "3e8471e4984a08674c3e8bdbbb278b09d94868fc",
   "js/plugins/DT_SkillMasteryUp.js": "a967bc1c2347565659ea3d1a83397e2a1ca58e68",
-  "js/plugins/DT_SmartAI.js": "590d6f4d33589286bc594fe33be1213e51f9867b",
+  "js/plugins/DT_SmartAI.js": "eefcfa0202057c93d440c2b0655b2a05720020ca",
   "js/plugins/DT_StateExpireAfterTurnEnd.js": "4bfc957a9840dc017d8709d2346c656c1f862157",
   "js/plugins/DT_StateVisual.js": "abd4b0b3b679e6abf8a28ee8a23e125763e101dc",
   "js/plugins/DT_SummonFix.js": "8f1e3da70d5694f4158aa0170d1ff14e42efee53",
