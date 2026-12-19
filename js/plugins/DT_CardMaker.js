@@ -2,7 +2,7 @@
 // DT_CardMaker.js
 //=============================================================================
 /*:
- * @plugindesc v1.9 Criador de cartas do TMCard numa janela do Super Tools
+ * @plugindesc v2.0 Criador de cartas do TMCard numa janela do Super Tools
  * Engine (so no teste, F13 ou F7) ou fora do jogo (botao Cartas do Criador do
  * Banco de Dados).
  * Decks dos oponentes, onde obter cada carta e receitas de fusao.
@@ -66,7 +66,20 @@
  * @text Regras de balanceamento
  * @type struct<DTCardLevelRule>[]
  * @desc Faixas por nivel do Digimon (secao "Balanceamento" do criador).
- * @default ["{\"Name\":\"Rookie\",\"Classes\":\"Child Rookie\",\"Cost\":\"2-6\",\"HP\":\"5-10\",\"ATK\":\"1-2\",\"Tempo\":\"3-5\",\"Repeats\":\"1 0 0\",\"Repeats Rare\":\"1 0 0\"}","{\"Name\":\"Champion\",\"Classes\":\"Adult Champion\",\"Cost\":\"2-6\",\"HP\":\"10-15\",\"ATK\":\"2-3\",\"Tempo\":\"3-5\",\"Repeats\":\"2 0 1\",\"Repeats Rare\":\"2 0 1\"}","{\"Name\":\"Perfect\",\"Classes\":\"Perfect\",\"Cost\":\"3-6\",\"HP\":\"16-21\",\"ATK\":\"3-4\",\"Tempo\":\"2-4\",\"Repeats\":\"2 0 0\",\"Repeats Rare\":\"3 1 0\"}","{\"Name\":\"Ultimate\",\"Classes\":\"Ultimate Mega\",\"Cost\":\"5-7\",\"HP\":\"22-27\",\"ATK\":\"5-6\",\"Tempo\":\"2-4\",\"Repeats\":\"3 1 0\",\"Repeats Rare\":\"4 2 1\"}"]
+ * @default ["{\"Name\":\"Rookie\",\"Classes\":\"Child Rookie\",\"Cost\":\"1-3\",\"HP\":\"5-10\",\"ATK\":\"1-2\",\"Tempo Active\":\"1-2\",\"Tempo\":\"3-5\",\"Repeats\":\"1 0 0\",\"Repeats Rare\":\"1 0 0\"}","{\"Name\":\"Champion\",\"Classes\":\"Adult Champion\",\"Cost\":\"3-6\",\"HP\":\"10-15\",\"ATK\":\"2-3\",\"Tempo Active\":\"1-3\",\"Tempo\":\"3-5\",\"Repeats\":\"2 0 1\",\"Repeats Rare\":\"2 0 1\"}","{\"Name\":\"Perfect\",\"Classes\":\"Perfect\",\"Cost\":\"5-7\",\"HP\":\"16-21\",\"ATK\":\"3-4\",\"Tempo Active\":\"1-4\",\"Tempo\":\"2-5\",\"Repeats\":\"2 0 0\",\"Repeats Rare\":\"3 1 0\"}","{\"Name\":\"Ultimate\",\"Classes\":\"Ultimate Mega\",\"Cost\":\"8-10\",\"HP\":\"22-27\",\"ATK\":\"5-6\",\"Tempo Active\":\"1-4\",\"Tempo\":\"2-5\",\"Repeats\":\"3 1 0\",\"Repeats Rare\":\"4 2 1\"}"]
+ *
+ * @param Cost Formula
+ * @text Formula do custo
+ * @desc "HP por ponto, desconto, habilidade facil". 5 1 0.5 = HP/5 + ATK
+ * - 1, + 0.5 por habilidade que ativa com facilidade.
+ * @default 5 1 0.5
+ *
+ * @param Steal Limit
+ * @text Limite de roubo de ATK
+ * @type number
+ * @desc Total de ATK que uma habilidade pode roubar por carta (valor x
+ * usos) antes do aviso.
+ * @default 1
  *
  * @param Rare From
  * @text Rara a partir de
@@ -159,19 +172,28 @@
  * raridade. O nivel vem da tag <cardLevel:X> da carta ou, sem ela, do
  * <srpgClass:X/...> do inimigo com o mesmo nome; o criador grava a tag.
  *
- *   Custo e tempo   so Ativa = parte baixa da faixa, so Passiva = meio,
- *                   as duas = parte alta.
- *   HP              ao contrario: so Ativa = alta, as duas = baixa.
- *   ATK             a faixa inteira.
+ *   Custo           HP / 5 + ATK - 1, + 0,5 por habilidade que ativa com
+ *                   facilidade, arredondado e dentro da faixa do nivel. As
+ *                   contas ficam no parametro "Formula do custo".
+ *   HP e ATK        a faixa inteira (quem cobra a habilidade e o custo).
  *   Tempo           o turno da condicao da habilidade (47 "a partir do turno
  *                   N", 3 "so no turno N", 42/43/44 "a cada 3/4/5 turnos").
+ *                   A Ativa tem que vir enquanto a carta esta viva; a Passiva
+ *                   pode vir mais tarde, porque as cartas seguintes herdam.
  *   Repeticao       "Repete" da descricao (Usos - 1), por tipo de efeito, com
  *                   valores proprios para carta rara/lendaria.
+ *   Cond. dificeis  no maximo uma por habilidade: as que dependem do deck, da
+ *                   posicao, do tipo do oponente ou de um valor exato.
+ *   Rouba ATK       valor x usos ate o "Limite de roubo de ATK": tira de um e
+ *                   soma no outro, entao vale o dobro.
  *
- * Cada faixa e dividida em tres partes: 2-6 = baixa 2-3, meio 4, alta 5-6;
- * 10-15 = baixa 10-11, meio 12-13, alta 14-15. Fora da regra vira aviso (nao
- * impede salvar); "Aplicar a regra" leva cada valor fora para o mais perto
- * dentro da faixa.
+ * "Ativa com facilidade": sem condicao dificil, no maximo uma comparacao (HP
+ * ou ATK contra o oponente, turno par/impar...) e, com condicao de turno, ate
+ * o limite da Ativa (na Passiva, ate o turno 4).
+ *
+ * Fora da regra vira aviso (nao impede salvar). "Aplicar a regra" leva cada
+ * valor fora para o mais perto dentro da faixa e refaz o custo no fim;
+ * condicoes dificeis e roubo de ATK ficam para ajustar a mao.
  *
  * ============================================================================
  * Decks dos oponentes
@@ -272,8 +294,8 @@
  *
  * @param Cost
  * @text Custo (pontos)
- * @desc Faixa "min-max".
- * @default 2-6
+ * @desc Faixa "min-max" (o valor sai da "Formula do custo").
+ * @default 3-6
  *
  * @param HP
  * @text HP
@@ -285,9 +307,15 @@
  * @desc Faixa "min-max".
  * @default 2-3
  *
+ * @param Tempo Active
+ * @text Tempo da Ativa
+ * @desc Faixa "min-max" do turno em que a Ativa ativa (antes de a carta
+ * cair).
+ * @default 1-3
+ *
  * @param Tempo
- * @text Tempo do efeito
- * @desc Faixa "min-max" do turno em que o efeito ativa.
+ * @text Tempo da Passiva
+ * @desc Faixa "min-max" do turno em que a Passiva ativa.
  * @default 3-5
  *
  * @param Repeats
@@ -383,10 +411,10 @@
 
     // Regras de balanceamento por nivel (padrao = as regras do jogo).
     var DEFAULT_LEVEL_RULES = [
-        { Name: 'Rookie', Classes: 'Child Rookie', Cost: '2-6', HP: '5-10', ATK: '1-2', Tempo: '3-5', Repeats: '1 0 0', 'Repeats Rare': '1 0 0' },
-        { Name: 'Champion', Classes: 'Adult Champion', Cost: '2-6', HP: '10-15', ATK: '2-3', Tempo: '3-5', Repeats: '2 0 1', 'Repeats Rare': '2 0 1' },
-        { Name: 'Perfect', Classes: 'Perfect', Cost: '3-6', HP: '16-21', ATK: '3-4', Tempo: '2-4', Repeats: '2 0 0', 'Repeats Rare': '3 1 0' },
-        { Name: 'Ultimate', Classes: 'Ultimate Mega', Cost: '5-7', HP: '22-27', ATK: '5-6', Tempo: '2-4', Repeats: '3 1 0', 'Repeats Rare': '4 2 1' }
+        { Name: 'Rookie', Classes: 'Child Rookie', Cost: '1-3', HP: '5-10', ATK: '1-2', 'Tempo Active': '1-2', Tempo: '3-5', Repeats: '1 0 0', 'Repeats Rare': '1 0 0' },
+        { Name: 'Champion', Classes: 'Adult Champion', Cost: '3-6', HP: '10-15', ATK: '2-3', 'Tempo Active': '1-3', Tempo: '3-5', Repeats: '2 0 1', 'Repeats Rare': '2 0 1' },
+        { Name: 'Perfect', Classes: 'Perfect', Cost: '5-7', HP: '16-21', ATK: '3-4', 'Tempo Active': '1-4', Tempo: '2-5', Repeats: '2 0 0', 'Repeats Rare': '3 1 0' },
+        { Name: 'Ultimate', Classes: 'Ultimate Mega', Cost: '8-10', HP: '22-27', ATK: '5-6', 'Tempo Active': '1-4', Tempo: '2-5', Repeats: '3 1 0', 'Repeats Rare': '4 2 1' }
     ];
 
     function parseRange(text) {
@@ -420,6 +448,7 @@
                 hp: parseRange(r.HP),
                 atk: parseRange(r.ATK),
                 tempo: parseRange(r.Tempo),
+                tempoActive: parseRange(r['Tempo Active']) || parseRange(r.Tempo),
                 repeats: parseRepeats(r.Repeats),
                 repeatsRare: parseRepeats(r['Repeats Rare'] || r.Repeats)
             };
@@ -427,6 +456,24 @@
     }
 
     var LEVEL_RULES = readLevelRules();
+
+    // "HP por ponto, desconto, habilidade facil" da formula do custo.
+    var COST_FORMULA = (function () {
+        var list = words(params['Cost Formula'] || '5 1 0.5').map(function (w) { return Number(w.replace(',', '.')); });
+        return {
+            hp: list[0] > 0 ? list[0] : 5,
+            minus: isFinite(list[1]) ? list[1] : 1,
+            easy: isFinite(list[2]) ? list[2] : 0.5
+        };
+    })();
+    var STEAL_LIMIT = params['Steal Limit'] === undefined || params['Steal Limit'] === '' ? 1 : Number(params['Steal Limit']) || 0;
+    var STEAL_ATK = 38;
+    // Condicao dificil: depende do deck, da posicao, do tipo do oponente ou de
+    // um valor exato. Comparacao: passa em parte dos duelos. O resto quase
+    // sempre passa (ou so marca o momento).
+    var HARD_RULES = [4, 5, 6, 7, 10, 14, 19, 22, 26, 28, 31, 32, 37, 40, 45, 48, 49, 52, 53, 56, 57, 60, 62, 64, 65, 90, 91];
+    var COMPARE_RULES = [8, 9, 11, 12, 13, 15, 20, 21, 23, 24, 25, 27, 29, 30, 33, 34, 35, 36, 38, 39, 41, 92];
+    var PASSIVE_EASY_TURN = 4;
 
     var ELEMENT_NAMES = words(cardGameParam('Element Names', 'Vacina Vírus Data'));
     var ELEMENT_COLORS = words(cardGameParam('Element Colors', '#ff8a65 #c49bff #7dffa8'));
@@ -1254,6 +1301,11 @@
         return parseFloat(window.Imported && window.Imported.DT_CardEffects) >= 1.2;
     }
 
+    // Oponente com menos cartas que o jogador: DT_CardEffects 1.3 ou mais novo.
+    function shortDeckSafe() {
+        return parseFloat(window.Imported && window.Imported.DT_CardEffects) >= 1.3;
+    }
+
     var NEW_RULE_MISSING = 'As condições 90–92 precisam do DT_CardEffects 1.2 (sem ele o TMCard ignora a condição e a habilidade ativa sempre).';
 
     function parseSkillTags(note) {
@@ -1472,29 +1524,12 @@
 
     var KIND_NAMES = { active: 'só Ativa', passive: 'só Passiva', both: 'Ativa e Passiva' };
 
-    // Parte baixa, meio e alta de uma faixa: 2-6 -> [2,3] [4] [5,6].
-    function rangeBands(range) {
-        var values = [];
-        for (var v = range[0]; v <= range[1]; v++) values.push(v);
-        var n = values.length;
-        var mid = n % 2 === 1 ? 1 : 2;
-        var side = Math.max(0, (n - mid) / 2);
-        if (n <= 2) return { low: [values[0]], mid: values.slice(), high: [values[n - 1]] };
-        return { low: values.slice(0, side), mid: values.slice(side, side + mid), high: values.slice(n - side) };
-    }
-
-    // Valores aceitos pela regra (lista) para o tipo de efeito.
-    function bandFor(range, kind, inverse) {
+    // Todos os valores de uma faixa: 2-6 -> [2,3,4,5,6].
+    function rangeValues(range) {
         if (!range) return null;
-        if (!kind) {
-            var all = [];
-            for (var v = range[0]; v <= range[1]; v++) all.push(v);
-            return all;
-        }
-        var bands = rangeBands(range);
-        if (kind === 'passive') return bands.mid;
-        var lowSide = (kind === 'active') !== !!inverse;
-        return lowSide ? bands.low : bands.high;
+        var all = [];
+        for (var v = range[0]; v <= range[1]; v++) all.push(v);
+        return all;
     }
 
     function bandText(list) {
@@ -1532,6 +1567,45 @@
         return true;
     }
 
+    function countRules(slot, codes) {
+        return slot.rules.filter(function (rule) { return codes.indexOf(rule.code) >= 0; }).length;
+    }
+
+    // Habilidade que ativa com facilidade (cobrada no custo).
+    function isEasySlot(key, slot, rule) {
+        if (slot.mode === 'none' || countRules(slot, HARD_RULES) || countRules(slot, COMPARE_RULES) > 1) return false;
+        var tempo = slotTempo(slot);
+        if (!tempo) return true;
+        // "A cada 3 turnos" ainda cabe na vida de qualquer carta.
+        var limit = key === 'party' ? PASSIVE_EASY_TURN : Math.max(3, rule.tempoActive ? rule.tempoActive[1] : 3);
+        return tempo.value <= limit;
+    }
+
+    function decimalText(value) {
+        return String(Math.round(value * 10) / 10).replace('.', ',');
+    }
+
+    // Custo pela forca: HP / 5 + ATK - 1 + 0,5 por habilidade facil.
+    function costInfo(card, rule) {
+        var atk = Math.max(1, card.atk);
+        var easy = ['unit', 'party'].filter(function (key) { return isEasySlot(key, card[key], rule); });
+        var raw = card.hp / COST_FORMULA.hp + atk - COST_FORMULA.minus + easy.length * COST_FORMULA.easy;
+        var value = Math.round(raw);
+        var limited = rule.cost ? Math.min(Math.max(value, rule.cost[0]), rule.cost[1]) : Math.max(0, value);
+        var text = 'HP ' + card.hp + ' ÷ ' + decimalText(COST_FORMULA.hp) + ' + ATK ' + atk + ' − ' + decimalText(COST_FORMULA.minus);
+        easy.forEach(function (key) { text += ' + ' + decimalText(COST_FORMULA.easy) + ' (' + slotLabel(key, false) + ' fácil)'; });
+        text += ' = ' + decimalText(raw) + ' → ' + limited;
+        if (limited !== value) text += ' (faixa do nível: ' + rule.cost[0] + '–' + rule.cost[1] + ')';
+        return { value: limited, text: text, easy: easy };
+    }
+
+    // Total de ATK que a habilidade rouba enquanto a carta esta em campo.
+    function stolenAtk(slot) {
+        return slot.effects.reduce(function (sum, e) {
+            return sum + (e.code === STEAL_ATK && e.param > 0 ? e.param * slot.repeats : 0);
+        }, 0);
+    }
+
     // Linhas da secao Balanceamento: { label, want: [valores], have, ok }.
     function balanceInfo(card) {
         var rule = findLevelRule(card.level);
@@ -1543,23 +1617,31 @@
             if (extra) Object.keys(extra).forEach(function (k) { r[k] = extra[k]; });
             info.rows.push(r);
         }
-        row('cost', 'Custo (pontos)', bandFor(rule.cost, kind, false), card.cost);
-        row('hp', 'HP', bandFor(rule.hp, kind, true), card.hp);
-        row('atk', 'ATK', bandFor(rule.atk, '', false), card.atk);
+        info.cost = costInfo(card, rule);
+        row('cost', 'Custo (pontos)', [info.cost.value], card.cost, { why: info.cost.text });
+        row('hp', 'HP', rangeValues(rule.hp), card.hp);
+        row('atk', 'ATK', rangeValues(rule.atk), card.atk);
         var repeats = info.rare ? rule.repeatsRare : rule.repeats;
         ['unit', 'party'].forEach(function (key) {
             var slot = card[key];
             if (slot.mode === 'none') return;
             var label = slotLabel(key, false);
             var tempo = slotTempo(slot);
-            var want = bandFor(rule.tempo, kind, false);
+            var want = rangeValues(key === 'unit' ? rule.tempoActive : rule.tempo);
             if (tempo) {
                 row(key + 'Tempo', 'Tempo (' + label + ')', want, tempo.value, { slot: key, tempo: tempo });
             } else {
                 info.rows.push({ key: key + 'Tempo', label: 'Tempo (' + label + ')', want: want, have: null, ok: true, none: true });
             }
             var times = kind ? repeats[kind] : null;
-            row(key + 'Repeats', 'Repete (' + label + ')', isNum(times) ? [times] : null, slot.repeats - 1, { slot: key });
+            var stolen = stolenAtk(slot);
+            // Quem rouba ATK pode repetir menos que a regra (limite de roubo).
+            var wantTimes = !isNum(times) ? null : stolen ? rangeValues([0, times]) : [times];
+            row(key + 'Repeats', 'Repete (' + label + ')', wantTimes, slot.repeats - 1, { slot: key });
+            row(key + 'Hard', 'Condições difíceis (' + label + ')', [0, 1], countRules(slot, HARD_RULES), { slot: key, manual: true });
+            if (stolen) {
+                row(key + 'Steal', 'ATK roubado no total (' + label + ')', rangeValues([0, STEAL_LIMIT]), stolen, { slot: key, manual: true });
+            }
         });
         return info;
     }
@@ -2986,13 +3068,19 @@
             (info.rare ? 'rara/lendária' : 'comum/incomum') + ' · deck com até ' + DECK_POINTS + ' pontos';
         var html = '<table class="bal"><tr><th>Regra</th><th>Pela regra</th><th>Atual</th><th></th></tr>';
         info.rows.forEach(function (row) {
-            var want = bandText(row.want);
-            if (/Repeats$/.test(row.key) && row.want) want += ' (Usos ' + (row.want[0] + 1) + ')';
+            var want = esc(bandText(row.want));
+            if (/Repeats$/.test(row.key) && row.want) want += ' (Usos ' + bandText(row.want.map(function (n) { return n + 1; })) + ')';
             var have = row.none ? 'sem condição de turno' : String(row.have);
             var mark = row.none ? '<span class="muted">—</span>' : row.ok ? '<span class="good">✓</span>' : '<span class="warnc">!</span>';
-            html += '<tr' + (row.ok ? '' : ' class="off"') + '><td>' + esc(row.label) + '</td><td>' + esc(want) + '</td><td>' + esc(have) + '</td><td>' + mark + '</td></tr>';
+            if (/Tempo$/.test(row.key) && row.want) want = 'turno ' + want;
+            if (row.why) want += '<small>' + esc(row.why) + '</small>';
+            html += '<tr' + (row.ok ? '' : ' class="off"') + '><td>' + esc(row.label) + '</td><td>' + want + '</td><td>' + esc(have) + '</td><td>' + mark + '</td></tr>';
         });
-        el.innerHTML = html + '</table>';
+        html += '</table>';
+        if (S.card.party.mode !== 'none') {
+            html += '<p class="hint">Os usos da Passiva se renovam a cada carta: na 1ª posição do deck ela pode render até 3 vezes mais.</p>';
+        }
+        el.innerHTML = html;
     }
 
     function balanceIssues(card) {
@@ -3003,7 +3091,7 @@
         info.rows.forEach(function (row) {
             if (row.ok || row.none || !row.want) return;
             out.push(issue('warn', 'Regra (' + info.rule.name + ', ' + (KIND_NAMES[info.kind] || '') + '): ' + row.label + ' ' + row.have +
-                ' — pela regra ' + bandText(row.want) + '.'));
+                ' — pela regra ' + bandText(row.want) + (row.why ? ' (' + row.why + ')' : '') + '.'));
         });
         return out;
     }
@@ -3024,6 +3112,7 @@
             return;
         }
         var changed = [];
+        var manual = [];
         // Texto antes da mudanca, para atualizar descricoes escritas a mao.
         var before = {};
         ['unit', 'party'].forEach(function (key) {
@@ -3037,8 +3126,14 @@
         });
         info.rows.forEach(function (row) {
             if (row.ok || row.none || !row.want || !row.want.length) return;
+            if (row.manual) {
+                manual.push(row.label);
+                return;
+            }
+            // O custo depende dos outros valores: fica para o fim.
+            if (row.key === 'cost') return;
             var target = nearestIn(row.want, row.have);
-            if (row.key === 'cost' || row.key === 'hp' || row.key === 'atk') {
+            if ( row.key === 'hp' || row.key === 'atk') {
                 card[row.key] = target;
                 changed.push(row.label);
             } else if (/Repeats$/.test(row.key)) {
@@ -3048,15 +3143,22 @@
             } else if (/Tempo$/.test(row.key) && setSlotTempo(row.tempo.rule, target)) {
                 before[row.slot].touched = true;
                 changed.push(row.label);
+            } else {
+                manual.push(row.label);
             }
         });
+        var cost = costInfo(card, info.rule).value;
+        if (card.cost !== cost) {
+            card.cost = cost;
+            changed.push('Custo (pontos)');
+        }
         ['unit', 'party'].forEach(function (key) {
             var b = before[key];
             if (!b.touched) return;
             var slot = card[key];
-            var manual = !slot.autoDesc;
+            var written = !slot.autoDesc;
             slotChanged(key);
-            if (!manual) return;
+            if (!written) return;
             if (slot.description === b.auto) {
                 // A descricao era a gerada: gera de novo.
                 slot.description = describeSkill(slot);
@@ -3069,12 +3171,12 @@
             slot.description = fixRepeatText(slot.description, slot.repeats - 1);
         });
         if (!changed.length) {
-            toast('Nada a ajustar pela regra.');
+            toast(manual.length ? 'Ajuste à mão: ' + manual.join(', ') + '.' : 'Nada a ajustar pela regra.');
             return;
         }
         markDirty();
         renderForm();
-        toast('Ajustado pela regra: ' + changed.join(', ') + '.');
+        toast('Ajustado pela regra: ' + changed.join(', ') + '.' + (manual.length ? ' Ajuste à mão: ' + manual.join(', ') + '.' : ''));
     }
 
     function imageSection() {
@@ -4001,9 +4103,9 @@
         check(size + 1, 0, size - 1, 'Carta item: o Básico de ' + cardNameById(d.item));
         check(size + 2, 0, size - 1, 'Carta item: o Especial de ' + cardNameById(d.item));
         if (size && size < CARD_VARS.length) {
-            out.push(issue('warn', 'Com menos de ' + CARD_VARS.length + ' cartas o duelo pode travar: se o jogador usar uma habilidade com a condição ' +
-                '"Deck do oponente todo de um tipo/atributo" (56/57, ex.: Tortamon), o TMCard procura a carta que falta. Preencha as ' +
-                CARD_VARS.length + ' posições.'));
+            out.push(issue('warn', 'O deck tem só ' + size + (size === 1 ? ' carta' : ' cartas') + ': o jogador usa ' + CARD_VARS.length + ', então o oponente fica em desvantagem.' +
+                (shortDeckSafe() ? '' : ' E o duelo pode travar se o jogador usar a condição "Deck do oponente todo de um tipo/atributo" (56/57); ' +
+                'o DT_CardEffects 1.3 corrige isso.')));
         }
         return out;
     }
@@ -6207,6 +6309,7 @@
         'table.bal th{text-align:left;color:#9fb3c8;font-weight:400;font-size:11px;padding:3px 8px;border-bottom:1px solid rgba(79,216,255,.2)}',
         'table.bal td{padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.05)}',
         'table.bal tr.off td{background:rgba(255,196,64,.07);color:#ffd77a}',
+        'table.bal td small{display:block;color:#9fb3c8;font-size:11px}',
         'table.bal td:last-child{width:20px;text-align:center;font-weight:700}',
         '.good{color:#9dffb0}.warnc{color:#ffd77a}',
         '.c.err{color:#ff9a9a}.c.warn{color:#ffd77a}.c.ok{color:#9dffb0}.c.info{color:#9fb3c8}',
@@ -6358,6 +6461,7 @@
         describeSkill: describeSkill,
         validateCard: validateCard,
         balanceInfo: balanceInfo,
+        costInfo: costInfo,
         balanceSection: balanceSection,
         renderBalance: renderBalance,
         applyBalance: applyBalance,

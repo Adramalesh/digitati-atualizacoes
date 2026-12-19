@@ -2,7 +2,7 @@
 // DT_CardEffects.js
 //=============================================================================
 /*:
- * @plugindesc v1.2 Varios efeitos numa habilidade de carta do TMCard, dano
+ * @plugindesc v1.3 Varios efeitos numa habilidade de carta do TMCard, dano
  * nas cartas de tras, alvo do dano direto e condicoes novas. Requer TMCard.
  * @author Walter
  *
@@ -76,6 +76,11 @@
  * sua carta nas comparacoes). Sem este plugin o TMCard ignora 90-92 (a
  * habilidade ativaria sempre).
  *
+ * Correcao das condicoes 56 e 57 (deck do oponente todo de um tipo ou de um
+ * atributo): o TMCard percorria o deck do oponente com o tamanho do deck de
+ * quem usa a habilidade e travava o duelo se o oponente tivesse menos cartas.
+ * Agora conta as cartas do proprio oponente.
+ *
  * Habilidade com um efeito so do TMCard (sem @ nem efeito novo) continua
  * exatamente como no TMCard.
  *
@@ -96,7 +101,7 @@
         return;
     }
     window.Imported = window.Imported || {};
-    window.Imported.DT_CardEffects = '1.2';
+    window.Imported.DT_CardEffects = '1.3';
 
     // Campo que so o Game_CardBattle do TMCard atribui (no setDecks).
     var KEY = '_typeBonus';
@@ -109,6 +114,11 @@
     var RULE_ITEM = 91;
     var RULE_NO_ITEM = 92;
     var NEW_RULES = [RULE_LEVEL, RULE_ITEM, RULE_NO_ITEM];
+    // Condicoes do TMCard refeitas aqui: deck do oponente todo de um tipo / de
+    // um atributo (o laco dele usa o tamanho do deck errado).
+    var RULE_FOE_TYPE = 56;
+    var RULE_FOE_ELEMENT = 57;
+    var OWN_RULES = NEW_RULES.concat([RULE_FOE_TYPE, RULE_FOE_ELEMENT]);
     var _patched = false;
     var _battle = null;
 
@@ -282,8 +292,15 @@
     }
 
     //=========================================================================
-    // Condicoes novas (90-92)
+    // Condicoes novas (90-92) e refeitas (56 e 57)
     //=========================================================================
+
+    function deckEvery(deck, test) {
+        for (var i = 0; i < deck.size(); i++) {
+            if (!test(deck.card(i))) return false;
+        }
+        return true;
+    }
 
     function meetsRule(code, param, user, target) {
         if (code === RULE_LEVEL) {
@@ -300,10 +317,12 @@
         }
         if (code === RULE_ITEM) return !!(target && target._itemCardId);
         if (code === RULE_NO_ITEM) return !(target && target._itemCardId);
+        if (code === RULE_FOE_TYPE) return deckEvery(target, function (card) { return card.type() === param; });
+        if (code === RULE_FOE_ELEMENT) return deckEvery(target, function (card) { return card.element() === param; });
         return true;
     }
 
-    // Separa as condicoes novas das do TMCard; null se nao houver novas.
+    // Separa as condicoes deste plugin das do TMCard; null se nao houver.
     function splitRules(skill) {
         var raw = skill && skill.meta ? skill.meta.cardRules : null;
         if (typeof raw !== 'string') return null;
@@ -311,7 +330,7 @@
         var rest = [];
         raw.trim().split(/\s+/).filter(Boolean).forEach(function (text) {
             var parts = text.split(',').map(Number);
-            if (NEW_RULES.indexOf(parts[0]) >= 0) custom.push({ code: parts[0], param: parts[1] });
+            if (OWN_RULES.indexOf(parts[0]) >= 0) custom.push({ code: parts[0], param: parts[1] });
             else rest.push(text);
         });
         return custom.length ? { custom: custom, rest: rest.join(' ') } : null;
