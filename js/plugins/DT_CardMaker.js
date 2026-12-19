@@ -2,7 +2,7 @@
 // DT_CardMaker.js
 //=============================================================================
 /*:
- * @plugindesc v2.0 Criador de cartas do TMCard numa janela do Super Tools
+ * @plugindesc v2.1 Criador de cartas do TMCard numa janela do Super Tools
  * Engine (so no teste, F13 ou F7) ou fora do jogo (botao Cartas do Criador do
  * Banco de Dados).
  * Decks dos oponentes, onde obter cada carta e receitas de fusao.
@@ -156,6 +156,7 @@
  *  - Condicoes do DT_CardEffects 1.2: 90 (nivel da carta do oponente, ou
  *    maior/menor/igual/diferente do seu) e 91/92 (oponente com/sem carta
  *    item). O nivel usado e o mesmo do "Balanceamento" (<cardLevel>).
+ *  - Condicao do DT_CardEffects 1.4: 93 (a cada X turnos da carta).
  *  - Toda habilidade tem <cardRepeats> de pelo menos 1 (sem ele nunca ativa).
  *  - Condicoes que percorrem o deck (28, 31, 32, 48, 49, 52, 53, 56, 57) vao
  *    para o fim da lista: o TMCard pula as condicoes que vem depois delas.
@@ -177,7 +178,8 @@
  *                   contas ficam no parametro "Formula do custo".
  *   HP e ATK        a faixa inteira (quem cobra a habilidade e o custo).
  *   Tempo           o turno da condicao da habilidade (47 "a partir do turno
- *                   N", 3 "so no turno N", 42/43/44 "a cada 3/4/5 turnos").
+ *                   N", 3 "so no turno N", 42/43/44 "a cada 3/4/5 turnos", 93 "a cada
+ *                   X turnos da carta").
  *                   A Ativa tem que vir enquanto a carta esta viva; a Passiva
  *                   pode vir mais tarde, porque as cartas seguintes herdam.
  *   Repeticao       "Repete" da descricao (Usos - 1), por tipo de efeito, com
@@ -1190,6 +1192,10 @@
             function (v) { return 'Só no turno ' + v; }),
         rx(41, R_TURN, 'Turno par ou ímpar', P.choice('Turno', PARITY),
             function (v) { return v === 1 ? 'Turno ímpar' : 'Turno par'; }),
+        rx(93, R_TURN, 'A cada X turnos da carta', P.num('X (turnos)', 2, '2 = nos turnos 2, 4, 6…'),
+            function (v) { return v === 1 ? 'Todo turno da carta' : 'A cada ' + v + ' turnos da carta'; },
+            { dt: true, since: 1.4, min: 1, d: 'Vale nos turnos X, 2X, 3X… da carta em campo; a contagem recomeça quando ela cai. ' +
+                'Na Passiva herdada, conta os turnos da carta que está em campo. Precisa do DT_CardEffects 1.4.' }),
         rx(42, R_TURN, 'A cada 3 turnos', null, function () { return 'A cada 3 turnos'; }),
         rx(43, R_TURN, 'A cada 4 turnos', null, function () { return 'A cada 4 turnos'; }),
         rx(44, R_TURN, 'A cada 5 turnos', null, function () { return 'A cada 5 turnos'; }),
@@ -1296,9 +1302,9 @@
     var MULTI_EFFECT_MISSING = 'Vários efeitos, alvo em outra posição e os efeitos 80–82 precisam do plugin DT_CardEffects ' +
         '(sem ele o TMCard lê um efeito só e quebra o valor).';
 
-    // Condicoes 90-92: DT_CardEffects 1.2 ou mais novo.
-    function newRulesSupported() {
-        return parseFloat(window.Imported && window.Imported.DT_CardEffects) >= 1.2;
+    // Condicoes 90-92: DT_CardEffects 1.2 ou mais novo; 93: 1.4.
+    function ruleSupported(spec) {
+        return parseFloat(window.Imported && window.Imported.DT_CardEffects) >= (spec.since || 1.2);
     }
 
     // Oponente com menos cartas que o jogador: DT_CardEffects 1.3 ou mais novo.
@@ -1306,7 +1312,19 @@
         return parseFloat(window.Imported && window.Imported.DT_CardEffects) >= 1.3;
     }
 
-    var NEW_RULE_MISSING = 'As condições 90–92 precisam do DT_CardEffects 1.2 (sem ele o TMCard ignora a condição e a habilidade ativa sempre).';
+    function ruleMissing(spec) {
+        return 'A condição ' + spec.c + ' precisa do DT_CardEffects ' + (spec.since || 1.2) +
+            ' ou mais novo (sem ele a condição é ignorada e a habilidade ativa sempre).';
+    }
+
+    // Condicao com valor minimo (93: inteiro de 1 em diante).
+    function validRuleValue(spec, value) {
+        return value >= spec.min && value === Math.floor(value);
+    }
+
+    function ruleValueText(spec) {
+        return 'A condição ' + spec.c + ' (' + spec.n + ') precisa de um número inteiro a partir de ' + spec.min + ': com outro valor ela nunca passa.';
+    }
 
     function parseSkillTags(note) {
         var result = { hasEffect: false, effects: [], rules: [], repeats: 0, issues: [] };
@@ -1359,7 +1377,8 @@
                 if (spec && spec.loop && index < list.length - 1) {
                     result.issues.push('A condição ' + p[0] + ' percorre o deck e não é a última: o TMCard pula as que vêm depois dela.');
                 }
-                if (spec && spec.dt && !newRulesSupported() && result.issues.indexOf(NEW_RULE_MISSING) < 0) result.issues.push(NEW_RULE_MISSING);
+                if (spec && spec.min !== undefined && isNum(p[1]) && !validRuleValue(spec, p[1])) result.issues.push(ruleValueText(spec));
+                if (spec && spec.dt && !ruleSupported(spec) && result.issues.indexOf(ruleMissing(spec)) < 0) result.issues.push(ruleMissing(spec));
             });
         }
         result.repeats = repeatsRaw === null ? 0 : Number(repeatsRaw);
@@ -1546,7 +1565,7 @@
     }
 
     // Turno do efeito pelas condicoes: 47 (a partir do turno N+1), 3 (so no
-    // turno N), 42/43/44 (a cada 3/4/5 turnos).
+    // turno N), 42/43/44 (a cada 3/4/5 turnos), 93 (a cada X turnos da carta).
     var PERIODIC_RULES = { 42: 3, 43: 4, 44: 5 };
 
     function slotTempo(slot) {
@@ -1554,6 +1573,7 @@
             var rule = slot.rules[i];
             if (rule.code === 47 && isNum(rule.param)) return { value: rule.param + 1, rule: rule };
             if (rule.code === 3 && isNum(rule.param)) return { value: rule.param, rule: rule };
+            if (rule.code === 93 && isNum(rule.param)) return { value: rule.param, rule: rule };
             if (PERIODIC_RULES[rule.code]) return { value: PERIODIC_RULES[rule.code], rule: rule };
         }
         return null;
@@ -1561,7 +1581,7 @@
 
     function setSlotTempo(rule, value) {
         if (rule.code === 47) rule.param = value - 1;
-        else if (rule.code === 3) rule.param = value;
+        else if (rule.code === 3 || rule.code === 93) rule.param = value;
         else if (value >= 3 && value <= 5) rule.code = 39 + value;
         else return false;
         return true;
@@ -1877,7 +1897,8 @@
             }
             if (spec.always) out.push(issue('info', label + ': a condição "' + spec.n + '" é sempre verdadeira.'));
             if (spec.loop) loops++;
-            if (spec.dt && !newRulesSupported()) out.push(issue('err', label + ': ' + NEW_RULE_MISSING));
+            if (spec.min !== undefined && isNum(rule.param) && !validRuleValue(spec, rule.param)) out.push(issue('err', label + ': ' + ruleValueText(spec)));
+            if (spec.dt && !ruleSupported(spec)) out.push(issue('err', label + ': ' + ruleMissing(spec)));
         });
         if (loops > 1) out.push(issue('warn', label + ': só uma condição de deck funciona por habilidade (o TMCard pula a segunda).'));
         var win = timingWindow(slot);
@@ -3746,7 +3767,7 @@
     var FORECAST_TURNS = 8;
     // Condicoes que so dependem do deck e da posicao (nao do adversario).
     var DECK_RULES = [16, 17, 18, 19, 28, 31, 32, 33, 34, 48, 49, 54, 55, 64, 66];
-    var TURN_RULES = [3, 42, 43, 44, 47];
+    var TURN_RULES = [3, 42, 43, 44, 47, 93];
     var LUCK_EFFECTS = [47, 50, 65, 68, 69];
     var SOURCE_NAMES = { unit: 'Ativa', party: 'Passiva', inherit: 'Herdada', item: 'Item' };
 

@@ -2,7 +2,7 @@
 // DT_CardEffects.js
 //=============================================================================
 /*:
- * @plugindesc v1.3 Varios efeitos numa habilidade de carta do TMCard, dano
+ * @plugindesc v1.4 Varios efeitos numa habilidade de carta do TMCard, dano
  * nas cartas de tras, alvo do dano direto e condicoes novas. Requer TMCard.
  * @author Walter
  *
@@ -66,14 +66,19 @@
  *          diferente do seu, -2 igual ao seu, -3 maior que o seu, -4 menor.
  *   91     O oponente tem carta item no deck.
  *   92     O oponente nao tem carta item no deck.
+ *   93,X   A cada X turnos da carta em campo: vale nos turnos X, 2X, 3X...
+ *          dela. Conta o mesmo turno do 46/47 (o efeito 59 adianta) e
+ *          recomeca quando a carta cai. Ao contrario do 42/43/44 do TMCard,
+ *          nao vale antes do 1o turno da carta.
  *
  *   <cardRules:90,-3>       so ativa contra carta de nivel maior que a sua
  *   <cardRules:47,2 91>     a partir do turno 3, se o oponente tiver item
+ *   <cardRules:93,2>        a cada 2 turnos da carta (turnos 2, 4, 6...)
  *
  * O nivel da carta vem da tag <cardLevel:X> do item da carta (o
  * DT_CardMaker grava) ou, sem ela, do <srpgClass:X/...> do inimigo com o
  * mesmo nome. Carta sem nivel nunca passa no 90 (nem como oponente, nem como
- * sua carta nas comparacoes). Sem este plugin o TMCard ignora 90-92 (a
+ * sua carta nas comparacoes). Sem este plugin o TMCard ignora 90-93 (a
  * habilidade ativaria sempre).
  *
  * Correcao das condicoes 56 e 57 (deck do oponente todo de um tipo ou de um
@@ -101,7 +106,7 @@
         return;
     }
     window.Imported = window.Imported || {};
-    window.Imported.DT_CardEffects = '1.3';
+    window.Imported.DT_CardEffects = '1.4';
 
     // Campo que so o Game_CardBattle do TMCard atribui (no setDecks).
     var KEY = '_typeBonus';
@@ -109,11 +114,13 @@
     var TRAMPLE = 81;
     // Efeitos de dano direto que aceitam "@posicao".
     var REDIRECTABLE = [10, 17, 18, 34, 36, 39, 45, 49, 50, 51, 52, 55, 58, 62, 64, 65, 71];
-    // Condicoes novas: nivel do oponente, oponente com / sem carta item.
+    // Condicoes novas: nivel do oponente, oponente com / sem carta item, a
+    // cada X turnos da carta.
     var RULE_LEVEL = 90;
     var RULE_ITEM = 91;
     var RULE_NO_ITEM = 92;
-    var NEW_RULES = [RULE_LEVEL, RULE_ITEM, RULE_NO_ITEM];
+    var RULE_EVERY = 93;
+    var NEW_RULES = [RULE_LEVEL, RULE_ITEM, RULE_NO_ITEM, RULE_EVERY];
     // Condicoes do TMCard refeitas aqui: deck do oponente todo de um tipo / de
     // um atributo (o laco dele usa o tamanho do deck errado).
     var RULE_FOE_TYPE = 56;
@@ -292,7 +299,7 @@
     }
 
     //=========================================================================
-    // Condicoes novas (90-92) e refeitas (56 e 57)
+    // Condicoes novas (90-93) e refeitas (56 e 57)
     //=========================================================================
 
     function deckEvery(deck, test) {
@@ -317,6 +324,7 @@
         }
         if (code === RULE_ITEM) return !!(target && target._itemCardId);
         if (code === RULE_NO_ITEM) return !(target && target._itemCardId);
+        if (code === RULE_EVERY) return param >= 1 && user.cardturn > 0 && user.cardturn % param === 0;
         if (code === RULE_FOE_TYPE) return deckEvery(target, function (card) { return card.type() === param; });
         if (code === RULE_FOE_ELEMENT) return deckEvery(target, function (card) { return card.element() === param; });
         return true;
