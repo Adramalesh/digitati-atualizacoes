@@ -1,5 +1,5 @@
 /*:
- * @plugindesc Sincroniza states de digicore/defray a partir do equipamento (substitui CE 06).
+ * @plugindesc Sincroniza states de digicore/defray/brinco a partir do equipamento (substitui CE 06 e CE 10).
  * @author DigimonTactics
  *
  * @param Digimon Actors
@@ -9,11 +9,18 @@
  * sempre que um novo Digimon for implementado.
  * @default ["2","4","5","6","7","9","16","17","18","19","24","26","29","30","32","33","35","38","39"]
  *
+ * @param Agent Actors
+ * @text Agentes
+ * @type actor[]
+ * @desc Humanos que podem RECEBER state de brinco (<Brinco Self> e
+ * <Brinco Aura>). Adicione aqui quando entrar um agente novo.
+ * @default ["1","3","8","10"]
+ *
  * @param Equip Common Events
  * @text Eventos comuns de equipamento
  * @type common_event[]
- * @desc Eventos comuns que aplicam states pelo equipamento (ex.: CE 10,
- * Sistema de Brinco). Rodam na hora, a cada troca de equipamento.
+ * @desc Eventos comuns que aplicam states pelo equipamento, para regras
+ * que não cabem nas notetags. Rodam na hora, a cada troca.
  * @default ["10"]
  *
  * @help
@@ -32,6 +39,21 @@
  * HP), um Digimon recebe o state se ELE MESMO equipar (self) OU se a fonte
  * de aura equipar (aura) — o que vier primeiro não importa, é um OR.
  *
+ * Brincos e equipamentos de agente usam o mesmo formato, mas quem recebe são
+ * os humanos da lista "Agentes":
+ *
+ *   <Brinco Aura: SOURCE_ACTOR_ID, STATE_ID>
+ *     Se o ator SOURCE_ACTOR_ID (ex: 3 = Shimazu) equipar, ele e TODOS os
+ *     agentes que estão no grupo recebem STATE_ID.
+ *
+ *   <Brinco Self: STATE_ID>
+ *     Só o agente que equipou recebe STATE_ID (ex.: Coturno do Protetor).
+ *
+ * Até 19/dez/2026 cada brinco era um bloco escrito à mão no CE 10; hoje
+ * basta a notetag (Criador do Banco de Dados, aba Especial). No mapa, o
+ * state volta sozinho se o agente o perder (cura total, queda em combate)
+ * e quem entra no grupo recebe na hora, como o CE 10 fazia.
+ *
  * IMPORTANTE: os Digimons não costumam estar em $gameParty no momento em
  * que um digicore é equipado no Senji (igual no CE 06 original, que sempre
  * operou direto sobre os atores via $gameActors/event command 313, nunca
@@ -45,10 +67,9 @@
  * desejado é recalculado e comparado contra isStateAffected() a cada
  * chamada.
  *
- * Os "Eventos comuns de equipamento" (ex.: CE 10, Sistema de Brinco) são
- * paralelos e só rodam no mapa; a cada troca de equipamento eles também
- * rodam na hora, para o state já valer dentro do menu (Agentes /
- * DigiArchive).
+ * Os "Eventos comuns de equipamento" são paralelos e só rodam no mapa; a
+ * cada troca de equipamento eles também rodam na hora, para o state já valer
+ * dentro do menu (Agentes / DigiArchive).
  *
  * Um state que acabou de ser removido fica marcado no resultado da ação do
  * ator até ele andar no mapa, e o RPG Maker recusa adicioná-lo de novo
@@ -73,13 +94,15 @@
 
   var _params = PluginManager.parameters('DigicoreSystem');
   var DIGIMON_ACTOR_IDS = JSON.parse(_params['Digimon Actors'] || '[]').map(Number);
+  var AGENT_ACTOR_IDS = JSON.parse(_params['Agent Actors'] || '["1","3","8","10"]').map(Number);
   var EQUIP_EVENT_IDS = JSON.parse(_params['Equip Common Events'] || '["10"]').map(Number).filter(Boolean);
 
   // HP CHIP 1.0 (state 23) e MP CHIP (state 261): o bônus de MaxHP/MaxMP é
   // <maxhp Flat>/<maxmp Flat> no próprio state; o <Custom Apply Effect> só
   // cura o valor ganho (o do MP CHIP, só com a switch abaixo ON). O
-  // <Custom Remove Effect> do MP CHIP desliga a própria switch.
-  var ENABLE_SWITCH_BY_STATE = {23: 130, 261: 214};
+  // <Custom Remove Effect> do MP CHIP desliga a própria switch. O Brinco da
+  // Resistência (state 69) segue a mesma regra com a switch 151.
+  var ENABLE_SWITCH_BY_STATE = {23: 130, 261: 214, 69: 151};
 
   function buildEffectTable() {
     var table = {};
@@ -130,6 +153,59 @@
     });
   }
 
+  //---------------------------------------------------------------------------
+  // Brincos e equipamentos de agente (<Brinco Self>, <Brinco Aura>)
+  //---------------------------------------------------------------------------
+
+  var _agentEffects = null; // [{armorId, sourceActorId (0 = quem equipar), stateId}]
+
+  function agentEffects() {
+    if (_agentEffects) return _agentEffects;
+    _agentEffects = [];
+    $dataArmors.forEach(function(armor) {
+      if (!armor || !armor.note) return;
+      var self = armor.note.match(/<Brinco Self:\s*(\d+)\s*>/i);
+      if (self) _agentEffects.push({armorId: armor.id, sourceActorId: 0, stateId: Number(self[1])});
+      var aura = armor.note.match(/<Brinco Aura:\s*(\d+)\s*,\s*(\d+)\s*>/i);
+      if (aura) _agentEffects.push({armorId: armor.id, sourceActorId: Number(aura[1]), stateId: Number(aura[2])});
+    });
+    return _agentEffects;
+  }
+
+  // {actorId: {stateId: needsParty}}: o que o equipamento atual dá a cada
+  // agente. needsParty = o state vem de outra pessoa, então só vale para
+  // quem está no grupo. equipsOf(actor) permite trocar o equipamento de
+  // alguém (prévia).
+  function agentStatesWanted(equipsOf) {
+    var wanted = {};
+    var cache = {};
+    function has(actorId, armorId) {
+      if (!cache[actorId]) {
+        var actor = $gameActors.actor(actorId);
+        cache[actorId] = actor ? equipsOf(actor) : [];
+      }
+      return equipsHave(cache[actorId], 'armor', armorId);
+    }
+    AGENT_ACTOR_IDS.forEach(function(actorId) { wanted[actorId] = {}; });
+    agentEffects().forEach(function(effect) {
+      var shared = effect.sourceActorId > 0 && has(effect.sourceActorId, effect.armorId);
+      AGENT_ACTOR_IDS.forEach(function(actorId) {
+        var own = effect.sourceActorId > 0 ? shared && actorId === effect.sourceActorId : has(actorId, effect.armorId);
+        if (own) wanted[actorId][effect.stateId] = false;
+        else if (shared && wanted[actorId][effect.stateId] === undefined) wanted[actorId][effect.stateId] = true;
+      });
+    });
+    return wanted;
+  }
+
+  function actorEquips(actor) {
+    return actor.equips();
+  }
+
+  function isInParty(actorId) {
+    return !!$gameParty && $gameParty._actors.indexOf(actorId) >= 0;
+  }
+
   // O RPG Maker recusa adicionar um state que o ator perdeu desde o último
   // clearResult (que fora da batalha só acontece ao andar no mapa).
   var _ignoreRemovedMark = false;
@@ -141,7 +217,7 @@
   };
 
   //---------------------------------------------------------------------------
-  // Eventos comuns de equipamento (ex.: CE 10, Sistema de Brinco)
+  // Eventos comuns de equipamento (parâmetro "Equip Common Events")
   //---------------------------------------------------------------------------
 
   // Roda a lista inteira de uma vez (o CE é paralelo: só tem condições,
@@ -221,6 +297,10 @@
         if (self || aura) want(Number(stateIdKey));
       });
     }
+    var agent = agentStatesWanted(equipsOf)[actorId] || {};
+    Object.keys(agent).forEach(function(stateIdKey) {
+      if (!agent[stateIdKey] || isInParty(actorId)) want(Number(stateIdKey));
+    });
     equipEventRules().forEach(function(rule) {
       if (rule.targetActorId !== 0 && rule.targetActorId !== actorId) return;
       if (equipsHave(equipsOf($gameActors.actor(rule.sourceActorId)), rule.kind, rule.itemId)) want(rule.stateId);
@@ -271,6 +351,62 @@
   // primeira chamada (mais externa) sempre processa tudo até o fim.
   var _isSyncing = false;
 
+  function giveState(actor, stateId) {
+    var enableSwitch = ENABLE_SWITCH_BY_STATE[stateId];
+    if (enableSwitch) $gameSwitches.setValue(enableSwitch, true);
+    actor.addState(stateId);
+  }
+
+  // Tira do resultado da ação a marca do state que veio do equipamento: a
+  // sincronização dos agentes roda no meio do combate e não pode aparecer
+  // como "ganhou/perdeu estado" do golpe em andamento.
+  function forgetResultMark(actor, stateId) {
+    var result = actor.result();
+    ['addedStates', 'removedStates'].forEach(function(key) {
+      var index = result[key].indexOf(stateId);
+      if (index >= 0) result[key].splice(index, 1);
+    });
+  }
+
+  // Brincos. addOnly (a cada 2 quadros no mapa): só devolve o que falta; um
+  // state igual vindo de outra fonte só sai numa sincronização completa.
+  var _agentSignature = '';
+
+  function synchronizeAgents(addOnly) {
+    if (_isSyncing || !$dataArmors || !$gameActors || !$gameParty) return;
+    var effects = agentEffects();
+    if (!effects.length) return;
+    _isSyncing = true;
+    _ignoreRemovedMark = true;
+    try {
+      var wanted = agentStatesWanted(actorEquips);
+      // Equipamento mudou por um caminho que não passa pelo changeEquip.
+      var signature = JSON.stringify(wanted);
+      if (signature !== _agentSignature) addOnly = false;
+      _agentSignature = signature;
+      AGENT_ACTOR_IDS.forEach(function(actorId) {
+        var actor = $gameActors.actor(actorId);
+        if (!actor) return;
+        effects.forEach(function(effect) {
+          var stateId = effect.stateId;
+          var needsParty = wanted[actorId][stateId];
+          var has = actor.isStateAffected(stateId);
+          if (needsParty === undefined) {
+            if (!has || addOnly) return;
+            actor.removeState(stateId);
+          } else {
+            if (has || !actor.isAlive() || (needsParty && !isInParty(actorId))) return;
+            giveState(actor, stateId);
+          }
+          forgetResultMark(actor, stateId);
+        });
+      });
+    } finally {
+      _isSyncing = false;
+      _ignoreRemovedMark = false;
+    }
+  }
+
   function synchronizeDigicores() {
     if (_isSyncing || !$dataArmors || !$gameActors) return;
     _isSyncing = true;
@@ -289,11 +425,7 @@
           });
           var wants = selfWants || sharedAuraWants;
           var has = actor.isStateAffected(stateId);
-          if (wants && !has) {
-            var enableSwitch = ENABLE_SWITCH_BY_STATE[stateId];
-            if (enableSwitch) $gameSwitches.setValue(enableSwitch, true);
-            actor.addState(stateId);
-          }
+          if (wants && !has) giveState(actor, stateId);
           if (!wants && has) actor.removeState(stateId);
         });
       });
@@ -303,7 +435,7 @@
     }
   }
 
-  // States dos eventos comuns de equipamento (Brincos etc.) já no menu.
+  // States dos eventos comuns de equipamento já no menu.
   function synchronizeEquipEvents() {
     if (_isSyncing) return;
     _isSyncing = true;
@@ -320,13 +452,24 @@
   Game_Actor.prototype.changeEquip = function(slotId, item) {
     _Game_Actor_changeEquip.call(this, slotId, item);
     synchronizeDigicores();
+    synchronizeAgents(false);
     synchronizeEquipEvents();
+  };
+
+  // No mapa (inclusive em combate SRPG), no ritmo que o CE 10 tinha.
+  var _agentTick = 0;
+
+  var _Game_Map_update = Game_Map.prototype.update;
+  Game_Map.prototype.update = function(sceneActive) {
+    _Game_Map_update.call(this, sceneActive);
+    if (++_agentTick % 2 === 0) synchronizeAgents(true);
   };
 
   var _Scene_Map_start = Scene_Map.prototype.start;
   Scene_Map.prototype.start = function() {
     _Scene_Map_start.call(this);
     synchronizeDigicores();
+    synchronizeAgents(false);
   };
 
   // endSRPG (fim da batalha/fase SRPG no mapa) chama recoverAll() em cada
@@ -339,6 +482,7 @@
   Game_System.prototype.endSRPG = function() {
     _Game_System_endSRPG.call(this);
     synchronizeDigicores();
+    synchronizeAgents(false);
   };
 
   // Saves antigos: os chips de HP/MP e o Brinco da Resistência somavam o
