@@ -2,7 +2,7 @@
 // DT_CardMaker.js
 //=============================================================================
 /*:
- * @plugindesc v1.8 Criador de cartas do TMCard numa janela do Super Tools
+ * @plugindesc v1.9 Criador de cartas do TMCard numa janela do Super Tools
  * Engine (so no teste, F13 ou F7) ou fora do jogo (botao Cartas do Criador do
  * Banco de Dados).
  * Decks dos oponentes, onde obter cada carta e receitas de fusao.
@@ -186,6 +186,16 @@
  * bloco depois do ultimo. Grava em data/CommonEvents.json (copia de seguranca
  * e registro como as cartas). O DT_CardRewards (1.3+) le o mesmo evento para
  * o premio da vitoria, entao o premio acompanha o deck editado.
+ *
+ * Cada posicao mostra a carta com a Ativa e a Passiva por extenso; "Trocar"
+ * abre a lista de cartas com os efeitos, busca por nome ou efeito e filtros.
+ *
+ * "Na batalha" mostra o que vale com a 1a, a 2a e a 3a carta em campo (as
+ * Passivas das que cairam continuam) e roda o duelo do proprio TMCard, sem
+ * abrir a cena, contra um adversario de teste: um boneco sem habilidade do
+ * nivel escolhido (meio das faixas do Balanceamento) ou 3 copias de uma carta.
+ * A tabela traz, turno a turno, o que ativa, o dano e o HP. Habilidade que o
+ * deck ou a posicao impedem de ativar vira aviso na Verificacao.
  *
  * "Usado por" lista os eventos que poem 612 = N ou chamam o
  * "DT_CardRewards process ... deck=N". Deck sem uso nao da carta a ninguem.
@@ -434,6 +444,7 @@
     var WINDOW_H = 800;
     var NOT_IMPLEMENTED = [19, 32, 37, 43, 44];
     // Dano direto que o DT_CardEffects manda para outra posicao ("17,2@2").
+    var NEGATIVE_GAIN = 'com valor negativo AUMENTA o HP e o ATK do oponente (o efeito já subtrai): use o valor positivo.';
     var REDIRECTABLE = [10, 17, 18, 34, 36, 39, 45, 49, 50, 51, 52, 55, 58, 62, 64, 65, 71];
     var LOOP_RULES = [28, 31, 32, 48, 49, 52, 53, 56, 57];
     var CARD_TAGS = ['cardCost', 'cardHp', 'cardAtk', 'cardType', 'cardElement', 'cardRare',
@@ -995,7 +1006,7 @@
             P.choice('O quê', [[0, 'HP do oponente'], [1, 'ATK do oponente']]), null,
             function (v) { return v === 1 ? 'Corta o ATK do Op. pela metade' : 'Corta o HP do Op. pela metade'; }),
         fx(71, G_OPP, 'Oponente − X de HP e ATK', 'O oponente perde X de HP e X de ATK.', P.num('X', 1), null,
-            function (v) { return 'Op. − ' + v + ' de HP e ATK'; }),
+            function (v) { return v < 0 ? 'Op. ganha ' + (-v) + ' de HP e ATK' : 'Op. − ' + v + ' de HP e ATK'; }, { gain: true }),
         fx(36, G_OPP, 'Oponente −1 ATK e X de dano', 'O oponente perde 1 de ATK e recebe X de dano.', P.num('Dano', 2), null,
             function (v) { return 'ATK do Op. − 1 e ' + v + ' de dano'; }),
 
@@ -1272,6 +1283,7 @@
                 } else if (eff.p && !isNum(param)) {
                     result.issues.push('O efeito ' + code + ' precisa de um valor (' + code + ',X).');
                 }
+                if (eff && eff.gain && param < 0) result.issues.push('O efeito ' + code + ' ' + NEGATIVE_GAIN);
                 if (pos > 1 && REDIRECTABLE.indexOf(code) < 0) result.issues.push('O efeito ' + code + ' não aceita alvo em outra posição (@' + pos + ').');
                 if (pos > 1 || (eff && eff.dt)) needsDT = true;
             });
@@ -1749,6 +1761,7 @@
             if (eff.p && eff.p.k === 'skill' && isNum(e.param) && isEmptySkill(Store.skills()[e.param])) {
                 out.push(issue('err', tag + 'a habilidade #' + e.param + ' não existe.'));
             }
+            if (eff.gain && e.param < 0) out.push(issue('warn', tag + '"' + eff.n + '" ' + NEGATIVE_GAIN));
             if (eff.legacy) out.push(issue('warn', tag + '"' + eff.n + '" não é recomendado (' + eff.d + ')'));
             if (eff.warn) out.push(issue('warn', tag + eff.warn));
             if (eff.warnFor && eff.warnFor[e.param]) out.push(issue('warn', tag + eff.warnFor[e.param]));
@@ -2721,6 +2734,9 @@
         deck: null,         // rascunho do deck aberto
         deckDirty: false,
         deckFilter: '',
+        // adversario de teste da previsao (card = 0: boneco; attr -1: o mesmo da carta)
+        foe: { level: (findLevelRule('Champion') || LEVEL_RULES[0] || { name: '' }).name, attr: -1, card: 0 },
+        pick: { k: 0, q: '', attr: -1, level: '', kind: '', sort: 'id' },
         srcFilter: 'all',
         srcQuery: '',
         fusion: null,       // rascunho das receitas de fusao
@@ -3556,6 +3572,7 @@
     function setView(view) {
         if (S.view === view) return;
         S.view = view;
+        if ($('dtcm-form')) $('dtcm-form').scrollTop = 0;
         closeModal();
         if (view === 'decks' && !S.deck) {
             var first = parseDecks(deckEvent()).filter(function (d) { return d.editable; })[0];
@@ -3617,16 +3634,638 @@
             '<small>' + esc(label) + ' · ' + esc(rareName(metaNumber(meta, 'cardRare'))) + '</small><small>' + stats + '</small></div>';
     }
 
-    function deckSelect(field, value, isItem, disabled) {
-        var filter = function (item) { return (metaNumber(noteMeta(item.note), 'cardType') === ITEM_ATTR) === isItem; };
-        return '<select data-d="' + field + '"' + (disabled ? ' disabled' : '') + '>' +
-            cardSelectOptions(value, isItem ? '— sem carta item —' : '— vazia —', filter) + '</select>';
+    //-------------------------------------------------------------------------
+    // Previsao do duelo: roda o duelo do proprio TMCard (com o DT_CardEffects)
+    // sem abrir a cena, com o deck do oponente contra um adversario de teste.
+    // Cada carta comeca como ela entra no jogo: com as passivas das cartas
+    // que ja cairam, HP cheio e os turnos dela zerados.
+    //-------------------------------------------------------------------------
+
+    var FORECAST_TURNS = 8;
+    // Condicoes que so dependem do deck e da posicao (nao do adversario).
+    var DECK_RULES = [16, 17, 18, 19, 28, 31, 32, 33, 34, 48, 49, 54, 55, 64, 66];
+    var TURN_RULES = [3, 42, 43, 44, 47];
+    var LUCK_EFFECTS = [47, 50, 65, 68, 69];
+    var SOURCE_NAMES = { unit: 'Ativa', party: 'Passiva', inherit: 'Herdada', item: 'Item' };
+
+    // Boneco de cada nivel: o meio das faixas do Balanceamento.
+    function foeStats(level) {
+        var rule = findLevelRule(level) || LEVEL_RULES[0];
+        function middle(range, fallback) {
+            return range ? Math.floor((range[0] + range[1]) / 2) : fallback;
+        }
+        return { name: rule.name, hp: middle(rule.hp, 10), atk: middle(rule.atk, 2), cost: middle(rule.cost, 4) };
+    }
+
+    var DuelEngine = {
+        battle: null,
+        foe: [],
+
+        // O duelo e a cena ficam dentro do TMCard: pega a classe da cena no
+        // comando de plugin (sem trocar de cena) e o objeto do duelo quando o
+        // prepare chama o setDecks.
+        capture: function (cards) {
+            var KEY = '_firstAttack';
+            var found = null;
+            var sceneClass = null;
+            var push = SceneManager.push;
+            var prepare = SceneManager.prepareNextScene;
+            var next = SceneManager._nextScene;
+            SceneManager.push = function (cls) { sceneClass = cls; };
+            SceneManager.prepareNextScene = function () {};
+            try {
+                new Game_Interpreter().pluginCommand('startCardBattle', ['Deck', '0', cards.join(',')]);
+            } finally {
+                SceneManager.push = push;
+                SceneManager.prepareNextScene = prepare;
+            }
+            if (!sceneClass) throw new Error('o TMCard não preparou o duelo');
+            Object.defineProperty(Object.prototype, KEY, {
+                configurable: true,
+                enumerable: false,
+                get: function () { return undefined; },
+                set: function (value) {
+                    if (!found && this._playerDeck && this._enemyDeck) found = this;
+                    Object.defineProperty(this, KEY, { value: value, writable: true, configurable: true, enumerable: true });
+                }
+            });
+            SceneManager._nextScene = Object.create(sceneClass.prototype);
+            try {
+                SceneManager.prepareNextScene('Deck', 0, cards);
+            } finally {
+                delete Object.prototype[KEY];
+                SceneManager._nextScene = next;
+            }
+            if (!found) throw new Error('não achei o duelo do TMCard');
+            this.battle = found;
+        },
+
+        // Roda fn(engine) com variaveis, grupo, sorte e banco de itens
+        // provisorios (nada do jogo aberto muda) e depois devolve tudo.
+        run: function (fn) {
+            var scene = SceneManager._scene;
+            if (scene && (scene._dtDuelScene || (scene.constructor && scene.constructor.name === 'Scene_CardBattle'))) {
+                throw new Error('termine o duelo aberto no jogo para ver a previsão');
+            }
+            var saved = { vars: window.$gameVariables, party: window.$gameParty, system: window.$gameSystem };
+            var random = Math.random;
+            var itemCount = $dataItems.length;
+            var seed = 7;
+            var self = this;
+            this.foe = [];
+            window.$gameVariables = Object.create(saved.vars || Game_Variables.prototype);
+            window.$gameVariables.value = function () { return 0; };
+            window.$gameVariables.setValue = function () {};
+            window.$gameParty = Object.create(saved.party || Game_Party.prototype);
+            window.$gameParty.battleMembers = function () { return []; };
+            window.$gameParty.itemCard = function () { return null; };
+            window.$gameParty.activeDeck = function () { return self.foe; };
+            window.$gameSystem = Object.create(saved.system || Game_System.prototype);
+            window.$gameSystem.isTypeBonusEnabled = function () { return true; };
+            Math.random = function () {
+                seed = (seed * 16807) % 2147483647;
+                return seed / 2147483647;
+            };
+            try {
+                fn(this);
+            } finally {
+                Math.random = random;
+                $dataItems.length = itemCount;
+                window.$gameVariables = saved.vars;
+                window.$gameParty = saved.party;
+                window.$gameSystem = saved.system;
+                if (this.battle) {
+                    delete this.battle.useSkill;
+                    this.battle._messages = [];
+                }
+            }
+        },
+
+        // Tres copias do adversario: uma carta de verdade ou um boneco sem
+        // habilidades (item provisorio, fora do banco).
+        setFoe: function (foe, ownId) {
+            var id = foe.card;
+            if (!id) {
+                var stats = foeStats(foe.level);
+                var attr = foe.attr >= 0 ? foe.attr : metaNumber(cardMetaOf(ownId), 'cardType');
+                id = $dataItems.length + 10;
+                $dataItems[id] = {
+                    id: id, name: 'Boneco', note: '', iconIndex: 0,
+                    meta: {
+                        cardCost: String(stats.cost), cardHp: String(stats.hp), cardAtk: String(stats.atk), cardType: String(attr),
+                        cardElement: String(attr), cardRare: '0', cardLevel: stats.name,
+                        unitSkill: String(EMPTY_SKILL), partySkill: String(EMPTY_SKILL)
+                    }
+                };
+            }
+            this.foe = [id, id, id];
+        }
+    };
+
+    function deckSlots(d) {
+        var list = [];
+        d.cards.forEach(function (id, k) {
+            if (id && cardMetaOf(id) && !isItemCard(id)) list.push({ id: id, pos: k });
+        });
+        return list;
+    }
+
+    // Condicoes cuja descricao no jogo e ambigua: aqui por extenso (no TMCard
+    // "mais HP" e "HP menor" tambem valem no empate).
+    var PLAIN_RULES = {
+        47: function (v) { return 'A partir do turno ' + (v + 1); },
+        35: function () { return 'HP maior ou igual ao do Op.'; },
+        36: function () { return 'HP menor ou igual ao do Op.'; },
+        38: function () { return 'ATK maior ou igual ao do Op.'; },
+        39: function () { return 'ATK menor ou igual ao do Op.'; }
+    };
+
+    function ruleText(rule) {
+        var spec = RULE_BY_CODE[rule.code];
+        if (PLAIN_RULES[rule.code]) return PLAIN_RULES[rule.code](rule.param);
+        return spec ? spec.s(rule.param) || spec.n : 'condição ' + rule.code;
+    }
+
+    function effectTexts(slot) {
+        return slot.effects.map(function (e) {
+            var eff = EFFECT_BY_CODE[e.code];
+            if (!eff) return '';
+            // Valor negativo no 71: o ganho fica na carta ativa, sem mudar de alvo.
+            var pos = eff.gain && e.param < 0 ? 1 : targetPos(e);
+            return eff.s(e.param) + (pos > 1 ? ' na carta da posição ' + pos + ' do Op.' : '');
+        }).filter(Boolean);
+    }
+
+    // Habilidades que valem com a carta k em campo, na ordem em que o TMCard
+    // confere: Ativa, Passiva, herdadas (da mais nova para a mais antiga), item.
+    function stageSkills(slots, item, k) {
+        var list = [];
+        function add(source, index, cardId, tag) {
+            var slot = slotFromSkill(metaNumber(cardMetaOf(cardId), tag));
+            if (slot.mode === 'none' || !hasValidEffect(slot)) return;
+            list.push({
+                source: source, index: index, cardId: cardId, slot: slot, turns: [],
+                rules: slot.rules.map(function (rule) {
+                    return { rule: rule, ok: false, tested: false, fixed: DECK_RULES.indexOf(rule.code) >= 0 };
+                })
+            });
+        }
+        add('unit', slots.length, slots[k].id, 'unitSkill');
+        add('party', k, slots[k].id, 'partySkill');
+        for (var i = k - 1; i >= 0; i--) add('inherit', i, slots[i].id, 'partySkill');
+        if (item) {
+            add('item', slots.length + 1, item, 'unitSkill');
+            add('item', slots.length + 2, item, 'partySkill');
+        }
+        return list;
+    }
+
+    function forecastStage(engine, slots, item, k, foe) {
+        var skills = stageSkills(slots, item, k);
+        var byIndex = {};
+        skills.forEach(function (entry) { byIndex[entry.index] = entry; });
+        var ids = slots.map(function (s) { return s.id; });
+        engine.setFoe(foe, slots[k].id);
+        if (!engine.battle) engine.capture(ids);
+        var battle = engine.battle;
+        var proto = Object.getPrototypeOf(battle);
+        battle.setDecks('Deck', item, ids);
+        var own = battle._enemyDeck;
+        var opp = battle._playerDeck;
+        battle._turn = false;
+        battle._firstAttack = false;
+        for (var i = 0; i < k; i++) own.knockout();
+        battle._messages = [];
+
+        var stage = { pos: slots[k].pos, id: slots[k].id, skills: skills, rows: [], end: '' };
+        var row = null;
+
+        // Guarda quais condicoes chegaram a valer (so ate a 1a ativacao).
+        function testRules(entry, skill, target, active) {
+            if (entry.turns.length) return;
+            var inTime = proto.meetsEffectConditions.call(battle, skill, active);
+            entry.rules.forEach(function (r) {
+                if (r.ok || (!r.fixed && !inTime)) return;
+                var text = r.rule.code + (isNum(r.rule.param) ? ',' + r.rule.param : '');
+                r.tested = true;
+                r.ok = proto.meetsConditions.call(battle, { meta: { cardEffect: '7,0', cardRules: text, cardRepeats: '1' } },
+                    own, entry.index, target, active);
+            });
+        }
+
+        battle.useSkill = function (user, index, target, active) {
+            var skill = user.skill(index);
+            var used = user._usedSkills[index];
+            var entry = user === own ? byIndex[index] : null;
+            if (entry && skill) testRules(entry, skill, target, active);
+            proto.useSkill.call(this, user, index, target, active);
+            if (used || !user._usedSkills[index] || !row) return;
+            if (entry) {
+                if (entry.turns.indexOf(row.turn) < 0) entry.turns.push(row.turn);
+                (active ? row.mine : row.theirs).push(entry);
+            } else if (user === opp && skill) {
+                (active ? row.theirs : row.mine).push({ foe: true, slot: slotFromSkill(skill.id) });
+            }
+        };
+
+        var steps = [proto.updatePreparationPhase, proto.updateCalculationPhase, proto.updateAttackPhase,
+            proto.updateJudgmentPhase, proto.updateEndPhase];
+        for (var guard = 0; guard < 400 && !stage.end; guard++) {
+            var phase = battle._phase;
+            var mine = battle.attackerDeck() === own;
+            if (phase === 0 && mine) {
+                if (stage.rows.length >= FORECAST_TURNS) {
+                    stage.end = 'limit';
+                    break;
+                }
+                row = {
+                    turn: own.cardturn + 1, mine: [], theirs: [], attack: null, taken: null, foeTurn: false,
+                    direct: 0, lost: 0, hp: 0, atk: 0, foeHp: 0, foeAtk: 0, foeDown: false
+                };
+                stage.rows.push(row);
+            }
+            if (phase === 0 && !mine) row.foeTurn = true;
+            var ownHp = own.hp;
+            var oppHp = opp.hp;
+            var foeLose = opp.lose;
+            var hit = 0;
+            if (phase === 2) {
+                hit = battle._damage;
+                if (mine) row.attack = hit;
+                else row.taken = hit;
+            }
+            steps[phase].call(battle);
+            battle._messages = [];
+            if (phase < 3) {
+                row.direct += Math.max(0, oppHp - opp.hp - (mine ? Math.min(hit, oppHp) : 0));
+                row.lost += Math.max(0, ownHp - own.hp - (mine ? 0 : Math.min(hit, ownHp)));
+                row.hp = own.hp;
+                row.atk = Math.max(1, Math.min(own.atk, battle.maxAtk));
+                row.foeHp = opp.hp;
+                row.foeAtk = Math.max(1, Math.min(opp.atk, battle.maxAtk));
+            } else if (phase === 3) {
+                if (opp.lose > foeLose) row.foeDown = true;
+                if (own.lose > k) stage.end = 'down';
+                else if (opp.lose >= opp.size()) stage.end = 'win';
+            } else if (battle._phase === 5) {
+                stage.end = 'limit';
+            }
+        }
+        return stage;
+    }
+
+    function forecastDeck(d) {
+        var result = { slots: deckSlots(d), stages: [], error: '' };
+        if (!result.slots.length) return result;
+        var item = d.item && isItemCard(d.item) ? d.item : 0;
+        try {
+            DuelEngine.run(function (engine) {
+                result.slots.forEach(function (slot, k) {
+                    result.stages.push(forecastStage(engine, result.slots, item, k, S.foe));
+                });
+            });
+        } catch (e) {
+            console.error(e);
+            result.error = String(e && e.message || e);
+        }
+        return result;
+    }
+
+    function quoteRules(list) {
+        return list.map(function (r) { return '“' + ruleText(r.rule) + '”'; }).join(' e ');
+    }
+
+    function blockedByDeck(entry) {
+        return entry.rules.filter(function (r) { return r.fixed && r.tested && !r.ok; });
+    }
+
+    // Por que a habilidade ativou (ou nao) neste teste.
+    function skillStatus(entry, stage) {
+        var slot = entry.slot;
+        if (entry.turns.length) {
+            return { cls: 'ok', text: (entry.turns.length > 1 ? 'Ativa nos turnos ' : 'Ativa no turno ') + entry.turns.join(', ') };
+        }
+        if (!(slot.repeats >= 1)) return { cls: 'bad', text: 'Nunca ativa: está sem usos (<cardRepeats>)' };
+        var conflict = timingWindow(slot).conflict;
+        if (conflict) return { cls: 'bad', text: 'Nunca ativa: ' + conflict };
+        var fixed = blockedByDeck(entry);
+        if (fixed.length) return { cls: 'bad', text: 'Nunca ativa aqui: falta ' + quoteRules(fixed) };
+        var missing = entry.rules.filter(function (r) { return !r.ok; });
+        if (missing.length) {
+            var late = stage.end === 'down' && missing.every(function (r) { return TURN_RULES.indexOf(r.rule.code) >= 0; });
+            return {
+                cls: 'warn',
+                text: late ? 'A carta cai no turno ' + stage.rows.length + ', antes de ' + quoteRules(missing) :
+                    'Neste teste não ativa: faltou ' + quoteRules(missing)
+            };
+        }
+        return {
+            cls: 'warn',
+            text: entry.rules.length > 1 ? 'Neste teste não ativa: as condições não valeram ao mesmo tempo' : 'Neste teste não chegou a hora de ativar'
+        };
+    }
+
+    // Avisos da previsao que nao dependem do adversario de teste.
+    function forecastIssues(d, forecast) {
+        var out = [];
+        var size = forecast.slots.length;
+
+        // from/to = cartas em campo em que a habilidade pode valer.
+        function check(index, from, to, label) {
+            var seen = [];
+            forecast.stages.slice(from, to + 1).forEach(function (stage) {
+                stage.skills.forEach(function (entry) {
+                    if (entry.index === index) seen.push(entry);
+                });
+            });
+            if (!seen.length || !seen.every(function (entry) { return !entry.turns.length && blockedByDeck(entry).length; })) return;
+            out.push(issue('warn', label + ' (' + seen[0].slot.name + ') nunca ativa neste deck — falta ' + quoteRules(blockedByDeck(seen[0])) + '.'));
+        }
+
+        forecast.slots.forEach(function (slot, k) {
+            var place = 'Posição ' + (slot.pos + 1) + ': a ';
+            check(size, k, k, place + 'Ativa de ' + cardNameById(slot.id));
+            check(k, k, size - 1, place + 'Passiva de ' + cardNameById(slot.id));
+        });
+        // Problemas gravados na propria habilidade.
+        var listed = [];
+        forecast.stages.forEach(function (stage) {
+            stage.skills.forEach(function (entry) {
+                if (!entry.slot.issues.length || listed.indexOf(entry.slot.id) >= 0) return;
+                listed.push(entry.slot.id);
+                entry.slot.issues.forEach(function (text, i, all) {
+                    if (all.indexOf(text) === i) out.push(issue('warn', cardNameById(entry.cardId) + ' (' + entry.slot.name + '): ' + text));
+                });
+            });
+        });
+        check(size + 1, 0, size - 1, 'Carta item: o Básico de ' + cardNameById(d.item));
+        check(size + 2, 0, size - 1, 'Carta item: o Especial de ' + cardNameById(d.item));
+        if (size && size < CARD_VARS.length) {
+            out.push(issue('warn', 'Com menos de ' + CARD_VARS.length + ' cartas o duelo pode travar: se o jogador usar uma habilidade com a condição ' +
+                '"Deck do oponente todo de um tipo/atributo" (56/57, ex.: Tortamon), o TMCard procura a carta que falta. Preencha as ' +
+                CARD_VARS.length + ' posições.'));
+        }
+        return out;
+    }
+
+    //-------------------------------------------------------------------------
+    // Cartas do deck com os efeitos a vista
+    //-------------------------------------------------------------------------
+
+    // Quando ativa, do ponto de vista da dona da carta.
+    function momentText(slot) {
+        var win = timingWindow(slot);
+        if (win.conflict) return 'nunca ativa';
+        if (win.active === null && win.phase === null) return 'a qualquer momento';
+        var who = win.active === true ? 'no turno dela' : win.active === false ? 'no turno do Op.' : 'em qualquer turno';
+        if (win.phase === null) return who;
+        return who + ', ' + ['no início', 'no ataque', 'depois do ataque'][win.phase];
+    }
+
+    function effectBlock(label, cls, id, extra) {
+        var slot = slotFromSkill(id);
+        if (slot.mode === 'none') return '<div class="dsk none"><i>' + esc(label) + '</i> —</div>';
+        var conds = orderedRules(slot).map(ruleText);
+        return '<div class="dsk ' + cls + '"><div class="h"><i>' + esc(label) + '</i> ' + esc(slot.name) +
+            (slot.issues.length ? ' <span class="warnmark" title="' + esc(slot.issues.join('\n')) + '">⚠</span>' : '') + '</div>' +
+            '<div class="fx">' + esc(effectTexts(slot).join(' + ') || 'sem efeito de carta') + '</div>' +
+            (conds.length ? '<div class="cds">' + conds.map(function (text) { return '<span>' + esc(text) + '</span>'; }).join('') + '</div>' : '') +
+            '<small>' + esc(momentText(slot) + ' · ' + plural(slot.repeats || 0, 'uso', 'usos') + (extra || '')) + '</small></div>';
+    }
+
+    function cardBadges(card) {
+        var isItem = card.attr === ITEM_ATTR;
+        return '<div class="bdg"><span style="color:' + attrColor(card.attr) + '">' + esc(isItem ? ITEM_NAME : typeName(card.attr)) + '</span>' +
+            (card.level ? '<span>' + esc(card.level) + '</span>' : '') + '<span>' + esc(rareName(card.rare)) + '</span></div>' +
+            '<div class="sts"><span>Custo <b>' + card.cost + '</b></span><span>' + (isItem ? 'Recarga' : 'HP') + ' <b>' + card.hp + '</b></span>' +
+            (isItem ? '' : '<span>ATK <b>' + card.atk + '</b></span>') + '</div>';
+    }
+
+    function cardArt(id) {
+        var meta = cardMetaOf(id) || {};
+        var image = meta.cardImage && meta.cardImage !== true ? String(meta.cardImage).trim() : 'card_' + id;
+        return 'style="background-image:url(\'' + picUrl(image) + '\')"';
+    }
+
+    function cardEffects(id, passiveNote) {
+        var meta = cardMetaOf(id);
+        var isItem = isItemCard(id);
+        return effectBlock(slotLabel('unit', isItem), isItem ? 'item' : 'unit', meta.unitSkill) +
+            effectBlock(slotLabel('party', isItem), isItem ? 'item' : 'party', meta.partySkill, passiveNote);
+    }
+
+    // k = posicao (0..) ou 'item'.
+    function deckPanel(d, k, ro) {
+        var isItem = k === 'item';
+        var id = isItem ? d.item : d.cards[k];
+        var label = isItem ? 'Carta item' : (k + 1) + 'ª posição' + (k === 0 ? ' · entra primeiro' : '');
+        var head = '<div class="ph"><span>' + esc(label) + '</span>';
+        if (!ro && !isItem) {
+            head += '<button class="btn ghost small" data-act="deckMove" data-k="' + k + '" data-dir="-1" title="Trocar com a posição anterior"' +
+                (k ? '' : ' disabled') + '>◀</button>' +
+                '<button class="btn ghost small" data-act="deckMove" data-k="' + k + '" data-dir="1" title="Trocar com a próxima posição"' +
+                (k < d.cards.length - 1 ? '' : ' disabled') + '>▶</button>';
+        }
+        if (!ro && id) head += '<button class="btn ghost small" data-act="deckClear" data-k="' + k + '" title="Tirar do deck">×</button>';
+        head += '</div>';
+        if (!id || !cardMetaOf(id)) {
+            return '<div class="dpanel empty">' + head + (id ? '<p class="bad">#' + id + ' não é carta.</p>' : '') +
+                (ro ? '<p class="muted">vazia</p>' : '<button class="btn" data-act="deckPick" data-k="' + k + '">+ Escolher ' +
+                (isItem ? 'carta item' : 'carta') + '</button>') + '</div>';
+        }
+        var after = isItem ? 0 : d.cards.slice(k + 1).filter(function (c) { return c > 0; }).length;
+        return '<div class="dpanel">' + head + '<div class="pc"><div class="art"' +
+            (ro ? '' : ' data-act="deckPick" data-k="' + k + '" title="Trocar a carta"') + ' ' + cardArt(id) + '></div>' +
+            '<div class="pi"><b>' + esc(cardNameById(id)) + '</b>' + cardBadges(cardFromItem(Store.items()[id])) +
+            '<div class="pb">' + (ro ? '' : '<button class="btn small" data-act="deckPick" data-k="' + k + '">Trocar</button>') +
+            '<button class="btn ghost small" data-act="openCard" data-id="' + id + '">Editar carta</button></div></div></div>' +
+            cardEffects(id, after ? ' por carta, e passa para ' + (after === 1 ? 'a próxima' : 'as ' + after + ' próximas') : '') + '</div>';
+    }
+
+    //-------------------------------------------------------------------------
+    // "Na batalha": efeitos acumulados de cada carta
+    //-------------------------------------------------------------------------
+
+    function foeControls() {
+        var foe = S.foe;
+        var value = foe.card ? 'card:' + foe.card : 'level:' + foe.level;
+        function option(key, text) {
+            return '<option value="' + esc(key) + '"' + (key === value ? ' selected' : '') + '>' + esc(text) + '</option>';
+        }
+        var html = '<div class="row foe"><span class="muted">Adversário de teste (o jogador):</span><select data-act-change="foe">' +
+            '<optgroup label="Bonecos sem habilidade">' + LEVEL_RULES.map(function (rule) {
+                var st = foeStats(rule.name);
+                return option('level:' + rule.name, 'Boneco ' + rule.name + ' · HP ' + st.hp + ' · ATK ' + st.atk);
+            }).join('') + '</optgroup><optgroup label="Três cópias de uma carta">';
+        Store.items().forEach(function (item) {
+            if (isCardItem(item) && !isItemCard(item.id)) html += option('card:' + item.id, item.name);
+        });
+        html += '</optgroup></select>';
+        if (!foe.card) {
+            html += '<span class="seg">' + [[-1, 'Mesmo atributo']].concat(typeOptions()).map(function (opt) {
+                return '<button data-act="foeAttr" data-a="' + opt[0] + '"' + (opt[0] === foe.attr ? ' class="on"' : '') + '>' + esc(opt[1]) + '</button>';
+            }).join('') + '</span>';
+        }
+        return html + '</div>';
+    }
+
+    function entryChip(entry) {
+        var text = effectTexts(entry.slot).join(' + ');
+        if (entry.slot.effects.some(function (e) { return LUCK_EFFECTS.indexOf(e.code) >= 0; })) text += ' (sorte)';
+        if (entry.foe) return '<span class="ev foe" title="' + esc(entry.slot.name) + '">Jogador: ' + esc(text) + '</span>';
+        return '<span class="ev ' + entry.source + '" title="' +
+            esc(SOURCE_NAMES[entry.source] + ' · ' + cardNameById(entry.cardId) + ' · ' + entry.slot.name) + '">' + esc(text) + '</span>';
+    }
+
+    function chipCell(list) {
+        return '<td>' + (list.map(entryChip).join('') || '<span class="muted">—</span>') + '</td>';
+    }
+
+    function turnRowHtml(row, down) {
+        var taken = [];
+        if (row.foeTurn) taken.push(row.taken === null ? '<b class="good">não é atacada</b>' : '<b>' + row.taken + '</b>');
+        if (row.lost) taken.push(row.lost + ' por efeito');
+        return '<tr' + (down ? ' class="down"' : '') + '><td>' + row.turn + '</td>' + chipCell(row.mine) +
+            '<td><b>' + (row.attack === null ? 'não ataca' : row.attack) + '</b>' + (row.direct ? ' + ' + row.direct + ' direto' : '') + '</td>' +
+            chipCell(row.theirs) + '<td>' + (taken.join(' + ') || '—') + '</td>' +
+            '<td><b>' + row.hp + '</b> / ' + row.atk + '</td><td>' + (row.foeDown ? '<span class="good">caiu</span>' : row.foeHp + ' / ' + row.foeAtk) + '</td></tr>';
+    }
+
+    function stageSkillHtml(entry, stage) {
+        var status = skillStatus(entry, stage);
+        var conds = orderedRules(entry.slot).map(ruleText);
+        return '<div class="sk ' + entry.source + '"><span class="s">' + SOURCE_NAMES[entry.source] +
+            (entry.source === 'inherit' ? '<small>de ' + esc(cardNameById(entry.cardId)) + '</small>' : '') + '</span>' +
+            '<span class="t"><b>' + esc(effectTexts(entry.slot).join(' + ')) + '</b>' +
+            (conds.length ? '<small>Se: ' + esc(conds.join(' · ')) + '</small>' : '') +
+            '<small>' + esc(entry.slot.name + ' · ' + momentText(entry.slot) + ' · ' + plural(entry.slot.repeats || 0, 'uso', 'usos')) + '</small></span>' +
+            '<span class="st ' + status.cls + '">' + esc(status.text) + '</span></div>';
+    }
+
+    function stageHtml(forecast, stage, k) {
+        var fallen = forecast.slots.slice(0, k).map(function (s) { return esc(cardNameById(s.id)); });
+        var total = stage.skills.length;
+        var inherited = stage.skills.filter(function (e) { return e.source === 'inherit'; }).length;
+        var n = stage.rows.length;
+        var name = esc(cardNameById(stage.id));
+        var end = stage.end === 'down' ? name + ' cai no turno ' + n + '.' :
+            stage.end === 'win' ? 'Derrota os 3 adversários de teste no turno ' + n + '.' : 'Ainda de pé depois de ' + plural(n, 'turno', 'turnos') + '.';
+        return '<div class="stage"><div class="sh"><div class="art" ' + cardArt(stage.id) + '></div><div><b>' + (k + 1) + 'ª carta: ' + name + '</b><small>' +
+            (fallen.length ? 'Depois que ' + fallen.join(' e ') + (fallen.length > 1 ? ' caíram' : ' caiu') : 'Começo do duelo') +
+            ' · ' + plural(total, 'efeito em campo', 'efeitos em campo') + (inherited ? ' (' + plural(inherited, 'herdado', 'herdados') + ')' : '') +
+            '</small></div></div><div class="stk">' +
+            (stage.skills.map(function (entry) { return stageSkillHtml(entry, stage); }).join('') || '<p class="muted">Nenhum efeito: só o ataque normal.</p>') +
+            '</div><table class="tl"><colgroup><col style="width:46px"><col><col style="width:110px"><col><col style="width:125px"><col style="width:80px"><col style="width:100px"></colgroup><thead><tr><th>Turno</th><th>No turno dela</th><th>Dano que causa</th><th>No turno do jogador</th>' +
+            '<th>Dano que leva</th><th>HP / ATK dela</th><th>HP / ATK jogador</th></tr></thead><tbody>' +
+            stage.rows.map(function (row, i) { return turnRowHtml(row, i === n - 1 && stage.end === 'down'); }).join('') +
+            '</tbody></table><p class="hint">' + end + '</p></div>';
+    }
+
+    function forecastHtml(d, forecast) {
+        var html = '<div class="sec"><h3>Na batalha: efeitos acumulados</h3>' +
+            '<p class="hint lead">Quando uma carta cai, a <b>Passiva</b> dela continua valendo para as próximas, com os usos renovados. ' +
+            'A Ativa só vale com a própria carta em campo. Cada bloco é a carta entrando com HP cheio e jogando primeiro.</p>' + foeControls();
+        if (!forecast.slots.length) return html + '<p class="muted">Escolha as cartas para ver a previsão.</p></div>';
+        if (forecast.error) return html + '<div class="note err">A previsão parou: ' + esc(forecast.error) + '.</div></div>';
+        html += forecast.stages.map(function (stage, k) { return stageHtml(forecast, stage, k); }).join('');
+        if (d.item) html += '<p class="hint">Carta item: os usos valem para o duelo inteiro. Cada bloco mostra o item pronto e sem uso gasto.</p>';
+        return html + '</div>';
+    }
+
+    //-------------------------------------------------------------------------
+    // Escolher a carta de uma posicao vendo os efeitos
+    //-------------------------------------------------------------------------
+
+    function normText(text) {
+        return String(text || '').toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function openDeckPicker(k) {
+        var p = S.pick;
+        var isItem = k === 'item';
+        p.k = k;
+        openModal('deckPick', '<div class="mhead"><b>' + (isItem ? 'Carta item' : (k + 1) + 'ª posição') + '</b>' +
+            '<input id="dtcm-pq" data-act-input="pickQ" placeholder="Nome ou efeito (veneno, paralisa…)" value="' + esc(p.q) + '">' +
+            (isItem ? '' :
+                '<select data-act-change="pickAttr">' + options([[-1, 'Todo atributo']].concat(typeOptions()), p.attr) + '</select>' +
+                '<select data-act-change="pickLevel">' + options([['', 'Todo nível']].concat(LEVEL_RULES.map(function (r) { return [r.name, r.name]; })), p.level) + '</select>' +
+                '<select data-act-change="pickKind">' + options([['', 'Ativa ou Passiva'], ['active', 'Só Ativa'], ['passive', 'Só Passiva'], ['both', 'As duas']], p.kind) + '</select>') +
+            '<select data-act-change="pickSort">' + options([['id', 'Ordem: número'], ['name', 'Ordem: nome'], ['cost', 'Ordem: custo'],
+                ['hp', isItem ? 'Ordem: recarga' : 'Ordem: HP'], ['atk', 'Ordem: ATK']], p.sort) + '</select>' +
+            '<button class="btn ghost small" data-act="closeModal">×</button></div><div class="mbody"><div id="dtcm-pick" class="pick"></div></div>');
+        renderDeckPicker();
+        var input = $('dtcm-pq');
+        if (input) input.focus();
+    }
+
+    function renderDeckPicker() {
+        var el = $('dtcm-pick');
+        if (!el || !S.deck) return;
+        var p = S.pick;
+        var isItem = p.k === 'item';
+        var current = isItem ? S.deck.item : S.deck.cards[p.k];
+        var query = normText(p.q);
+        var list = [];
+        Store.items().forEach(function (item) {
+            if (!isCardItem(item) || isItemCard(item.id) !== isItem) return;
+            var card = cardFromItem(item);
+            if (!isItem && ((p.attr >= 0 && card.attr !== p.attr) || (p.level && card.level !== p.level) || (p.kind && effectKind(card) !== p.kind))) return;
+            var text = item.id + ' ' + item.name + ' ' + [card.unit, card.party].map(function (slot) {
+                return slot.mode === 'none' ? '' : slot.name + ' ' + describeSkill(slot);
+            }).join(' ');
+            if (!query || normText(text).indexOf(query) >= 0) list.push(card);
+        });
+        list.sort(function (a, b) {
+            if (p.sort === 'name') return String(a.name).localeCompare(String(b.name));
+            if (p.sort === 'id') return a.id - b.id;
+            return (p.sort === 'cost' ? a.cost - b.cost : b[p.sort] - a[p.sort]) || a.id - b.id;
+        });
+        el.innerHTML = list.map(function (card) {
+            var inDeck = !isItem && S.deck.cards.indexOf(card.id) >= 0;
+            return '<div class="dpanel pk' + (card.id === current ? ' on' : '') + '" data-act="deckPickId" data-id="' + card.id + '"><div class="pc">' +
+                '<div class="art" ' + cardArt(card.id) + '></div><div class="pi"><b>' + esc(card.name) + '</b>' + cardBadges(card) +
+                '<small class="muted">#' + card.id + (inDeck ? ' · já no deck' : '') + '</small></div></div>' + cardEffects(card.id, '') + '</div>';
+        }).join('') || '<p class="muted">Nenhuma carta com esse filtro.</p>';
+    }
+
+    function setDeckCard(k, id) {
+        if (!S.deck || !S.deck.editable) return;
+        if (k === 'item') S.deck.item = id;
+        else S.deck.cards[k] = id;
+        S.deckDirty = true;
+        closeModal();
+        deckChanged(true);
+    }
+
+    function moveDeckCard(k, dir) {
+        var d = S.deck;
+        var to = k + dir;
+        if (!d || !d.editable || to < 0 || to >= d.cards.length) return;
+        var id = d.cards[k];
+        d.cards[k] = d.cards[to];
+        d.cards[to] = id;
+        S.deckDirty = true;
+        deckChanged(true);
+    }
+
+    // data-k dos botoes: numero da posicao ou 'item'.
+    function deckKey(el) {
+        var k = el.getAttribute('data-k');
+        return k === 'item' ? k : Number(k);
+    }
+
+    function setFoe(value) {
+        var parts = String(value).split(':');
+        S.foe.card = parts[0] === 'card' ? Number(parts[1]) || 0 : 0;
+        if (parts[0] === 'level') S.foe.level = parts[1];
+        deckChanged(true);
     }
 
     function renderDeckForm() {
         var el = $('dtcm-form');
         if (!el) return;
         var d = S.deck;
+        var top = el.scrollTop;
         if (!d) {
             el.innerHTML = '<p class="muted pad">Escolha um deck.</p>';
             return;
@@ -3639,21 +4278,18 @@
         html += '<div class="grid">' +
             '<label>Número (var ' + DECK_VAR + ')<input type="number" min="1" data-d="n" value="' + d.n + '"' + (isNew ? '' : ' disabled title="Os eventos apontam para este número"') + '></label>' +
             '<label class="span3">Nome do oponente (var ' + NAME_VAR + ')<input data-d="name" maxlength="40" value="' + esc(d.name) + '"' + (ro ? ' disabled' : '') + '></label>';
-        CARD_VARS.forEach(function (v, k) {
-            html += '<label class="span2">Posição ' + (k + 1) + ' (var ' + v + ')' + deckSelect('cards.' + k, d.cards[k], false, ro) + '</label>';
-        });
-        html += '<label class="span2">Carta item (var ' + ITEM_VAR + ')' + deckSelect('item', d.item, true, ro) + '</label>';
         if (SCENE_VAR) {
             var scenes = sceneNames();
             html += '<label>Cenário: de (var ' + SCENE_VAR + ')<select data-d="sceneMin"' + (ro ? ' disabled' : '') + '>' + options(scenes, d.sceneMin) + '</select></label>' +
                 '<label>até<select data-d="sceneMax"' + (ro ? ' disabled' : '') + '>' + options(scenes, d.sceneMax) + '</select></label>';
         }
-        html += '</div><p class="hint">O cenário é a música + o fundo do duelo (parâmetros "CardBattle BGM/BackImage" do TMCard); "de 1 até 3" sorteia a cada duelo. ' +
-            'A primeira posição é a carta que entra primeiro.</p></div>';
+        html += '</div><p class="hint">O cenário é a música + o fundo do duelo (parâmetros "CardBattle BGM/BackImage" do TMCard); "de 1 até 3" sorteia a cada duelo.</p></div>';
 
-        html += '<div class="sec"><h3>Cartas <span class="pill">custo total ' + deckCost(d) + '</span></h3><div class="dthumbs">' +
-            d.cards.map(function (id, k) { return deckCardThumb(id, 'Posição ' + (k + 1)); }).join('') +
-            (d.item ? deckCardThumb(d.item, 'Carta item') : '') + '</div></div>';
+        html += '<div class="sec"><h3>Cartas <span class="pill">custo total ' + deckCost(d) + '</span></h3><div class="dpanels">' +
+            d.cards.map(function (id, k) { return deckPanel(d, k, ro); }).join('') + deckPanel(d, 'item', ro) + '</div>' +
+            '<p class="hint">Nos efeitos, "Op." é o adversário da carta: aqui, o jogador.</p></div>';
+
+        if (!ro) html += forecastHtml(d, forecastDeck(d));
 
         var pool = deckRewardPool(d);
         html += '<div class="sec"><h3>Prêmio da vitória (DT_CardRewards)</h3>' +
@@ -3664,6 +4300,7 @@
 
         html += '<div class="sec"><h3>Usado por</h3><div id="dtcm-deckuse">' + deckUseHtml(d) + '</div></div>';
         el.innerHTML = html;
+        el.scrollTop = top;
     }
 
     function deckUseHtml(d) {
@@ -3693,7 +4330,7 @@
         var el = $('dtcm-side');
         if (!el) return;
         var d = S.deck;
-        var html = '<div class="sec"><h3>Verificação</h3><div class="checks">' + (d ? checksHtml(validateDeck(d)) : '') + '</div></div>' +
+        var html = '<div class="sec"><h3>Verificação</h3><div class="checks">' + (d ? checksHtml(validateDeck(d).concat(d.editable ? forecastIssues(d, forecastDeck(d)) : [])) : '') + '</div></div>' +
             '<div class="sec actions"><h3>Gravar</h3>' +
             '<button class="btn primary" data-act="deckSave"' + (d && d.editable ? '' : ' disabled') + '>Salvar deck <span class="kbd">Ctrl+S</span></button>' +
             '<div class="row"><button class="btn" data-act="deckDup"' + (d ? '' : ' disabled') + '>Duplicar</button>' +
@@ -4366,7 +5003,7 @@
         var el = $('dtcm-modal');
         if (!el) return;
         S.modal = kind;
-        el.innerHTML = '<div class="mbox' + (kind === 'icon' ? ' narrow' : '') + '">' + html + '</div>';
+        el.innerHTML = '<div class="mbox' + (kind === 'icon' ? ' narrow' : kind === 'deckPick' ? ' wide' : '') + '">' + html + '</div>';
         el.className = 'modal';
     }
 
@@ -5032,6 +5669,14 @@
             case 'deckSave': saveDeck(); break;
             case 'deckDiscard': discardDeck(); break;
             case 'deckDuel': duelDeck(); break;
+            case 'deckPick': openDeckPicker(deckKey(el)); break;
+            case 'deckPickId': setDeckCard(S.pick.k, Number(el.getAttribute('data-id'))); break;
+            case 'deckClear': setDeckCard(deckKey(el), 0); break;
+            case 'deckMove': moveDeckCard(deckKey(el), Number(el.getAttribute('data-dir'))); break;
+            case 'foeAttr':
+                S.foe.attr = Number(el.getAttribute('data-a'));
+                deckChanged(true);
+                break;
             case 'deckOpen': openDeckFromView(Number(el.getAttribute('data-n'))); break;
             case 'openCard': openCardFromView(Number(el.getAttribute('data-id'))); break;
             case 'fusionLoad': loadFusionCard(Number(el.getAttribute('data-id'))); break;
@@ -5176,6 +5821,9 @@
         } else if (act === 'dsearch') {
             S.deckFilter = el.value;
             renderDeckList();
+        } else if (act === 'pickQ') {
+            S.pick.q = el.value;
+            renderDeckPicker();
         } else if (act === 'ssearch') {
             S.srcQuery = el.value;
             renderSourceList();
@@ -5225,6 +5873,14 @@
             S.srcFilter = el.value;
             renderSourceList();
             renderSourcesMain();
+        } else if (act === 'foe') {
+            setFoe(el.value);
+        } else if (act === 'pickAttr') {
+            S.pick.attr = toInt(el.value);
+            renderDeckPicker();
+        } else if (act === 'pickLevel' || act === 'pickKind' || act === 'pickSort') {
+            S.pick[act.slice(4).toLowerCase()] = el.value;
+            renderDeckPicker();
         } else if (act === 'fusionSet') {
             setFusionRecipe(el.getAttribute('data-key'), toInt(el.value) || 0);
         } else if (act === 'ffilter') {
@@ -5624,6 +6280,42 @@
         '.kv{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0}.kv span{color:#9fb3c8}',
         '.bad{color:#ff9a9a}',
         '.sources .note{margin:0 0 6px}',
+        // Decks: cartas com os efeitos, previsao e escolha de carta
+        '.mbox.wide{width:1180px}.mbox.wide .mhead{flex-wrap:wrap}',
+        '.dpanels,.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));grid-gap:10px;gap:10px}',
+        '.dpanel{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);border-radius:10px;padding:8px 10px;min-width:0}',
+        '.dpanel.empty{border-style:dashed}',
+        '.dpanel.pk{cursor:pointer}.dpanel.pk:hover{border-color:rgba(79,216,255,.6)}.dpanel.pk.on{border-color:#4fd8ff;background:rgba(79,216,255,.12)}',
+        '.ph{display:flex;align-items:center;margin-bottom:8px;font-size:11.5px;color:#4fd8ff;font-weight:600}.ph span{flex:1}.ph .btn{margin-left:4px;padding:1px 7px}',
+        '.pc{display:flex;margin-bottom:8px}.pc .art{width:72px;height:108px;flex:none;margin-right:10px;border-radius:6px;background:#0a1426 center / contain no-repeat;border:1px solid rgba(79,216,255,.25)}',
+        '.pc .art[data-act]{cursor:pointer}.pc .art[data-act]:hover{border-color:#4fd8ff}',
+        '.pi{min-width:0;flex:1}.pi>b{display:block;font-size:13.5px;color:#fff;line-height:1.25;margin-bottom:3px}',
+        '.bdg{font-size:11px;color:#9fb3c8;margin-bottom:4px}.bdg span+span:before{content:"·";margin:0 5px;color:#5f7388}',
+        '.sts{font-size:11.5px;color:#9fb3c8}.sts span{display:inline-block;margin-right:9px;white-space:nowrap}.sts b{color:#fff;font-size:13px}',
+        '.pb{display:flex;flex-wrap:wrap;margin-top:6px}.pb .btn{margin:0 5px 4px 0}',
+        '.dsk{border-left:3px solid #4fd8ff;background:rgba(79,216,255,.06);border-radius:0 7px 7px 0;padding:5px 8px;margin-top:6px;font-size:12px}',
+        '.dsk.party{border-color:#9dffb0;background:rgba(157,255,176,.06)}.dsk.item{border-color:#ff8ad8;background:rgba(255,138,216,.06)}',
+        '.dsk.none{border-color:rgba(159,179,200,.3);background:transparent;color:#7f93a8}',
+        '.dsk i{font-style:normal;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:#4fd8ff;margin-right:4px}.dsk.party i{color:#9dffb0}.dsk.item i{color:#ff9fe0}.dsk.none i{color:#7f93a8}',
+        '.dsk .h{color:#9fb3c8}.dsk .fx{color:#fff;font-weight:600;font-size:13px;margin:1px 0 3px}',
+        '.cds span{display:inline-block;font-size:11px;background:rgba(255,196,64,.1);border:1px solid rgba(255,196,64,.35);color:#ffd77a;border-radius:6px;padding:0 6px;margin:0 4px 3px 0}',
+        '.dsk small{color:#8ea3b8;font-size:11px}',
+        '.foe .seg{margin-bottom:6px}',
+        '.stage{border:1px solid rgba(79,216,255,.25);border-radius:10px;padding:10px 12px;margin:10px 0;background:rgba(5,10,20,.45)}',
+        '.sh{display:flex;align-items:center;margin-bottom:8px}.sh .art{width:38px;height:57px;flex:none;margin-right:10px;border-radius:5px;background:#0a1426 center / contain no-repeat}',
+        '.sh b{color:#fff;font-size:14px}.sh small{display:block;color:#9fb3c8;font-size:11.5px}',
+        '.sk{display:grid;grid-template-columns:92px minmax(0,1fr) minmax(0,220px);grid-gap:10px;gap:10px;align-items:center;padding:5px 8px;border-left:3px solid #4fd8ff;background:rgba(255,255,255,.03);margin-bottom:4px;border-radius:0 7px 7px 0;font-size:12px}',
+        '.sk.party{border-color:#9dffb0}.sk.inherit{border-color:#c49bff}.sk.item{border-color:#ff8ad8}',
+        '.sk .s{color:#4fd8ff;font-weight:600}.sk.party .s{color:#9dffb0}.sk.inherit .s{color:#c49bff}.sk.item .s{color:#ff9fe0}',
+        '.sk small{display:block;color:#8ea3b8;font-size:11px;font-weight:400}.sk .t b{color:#fff;font-size:13px}',
+        '.st{font-size:11.5px}.st.ok{color:#9dffb0}.st.warn{color:#ffd77a}.st.bad{color:#ff9a9a}',
+        'table.tl{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;margin-top:8px}',
+        'table.tl th{text-align:left;color:#9fb3c8;font-weight:400;font-size:11px;padding:3px 6px;border-bottom:1px solid rgba(79,216,255,.2)}',
+        'table.tl td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top}table.tl td:first-child{color:#4fd8ff;font-weight:600}',
+        'table.tl tr.down td{background:rgba(255,122,122,.08)}',
+        '.ev{display:inline-block;margin:0 4px 3px 0;padding:0 6px;border-radius:6px;border:1px solid rgba(79,216,255,.5);background:rgba(79,216,255,.1);color:#d6f4ff}',
+        '.ev.party{border-color:rgba(157,255,176,.5);background:rgba(157,255,176,.1);color:#d5ffdd}.ev.inherit{border-color:rgba(196,155,255,.6);background:rgba(196,155,255,.12);color:#e6d7ff}',
+        '.ev.item{border-color:rgba(255,138,216,.5);background:rgba(255,138,216,.1);color:#ffd6f1}.ev.foe{border-color:rgba(159,179,200,.4);background:transparent;color:#c9d6e3}',
         // Fusoes
         '.src.fusion{border-color:rgba(255,215,122,.5);background:rgba(255,215,122,.07)}.src.fusion b{color:#ffd77a}',
         '.ci .nm .tag{color:#8ea3b8;font-size:10.5px}',
@@ -5653,6 +6345,9 @@
         sources: Sources,
         parseDecks: function () { return parseDecks(deckEvent()); },
         validateDeck: validateDeck,
+        forecastDeck: forecastDeck,
+        forecastIssues: forecastIssues,
+        skillStatus: skillStatus,
         saveDeck: saveDeck,
         store: Store,
         journal: Journal,
