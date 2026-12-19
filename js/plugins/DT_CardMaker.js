@@ -2,7 +2,7 @@
 // DT_CardMaker.js
 //=============================================================================
 /*:
- * @plugindesc v2.1 Criador de cartas do TMCard numa janela do Super Tools
+ * @plugindesc v2.2 Criador de cartas do TMCard numa janela do Super Tools
  * Engine (so no teste, F13 ou F7) ou fora do jogo (botao Cartas do Criador do
  * Banco de Dados).
  * Decks dos oponentes, onde obter cada carta e receitas de fusao.
@@ -94,6 +94,35 @@
  * @type number
  * @desc Total de pontos (custo) de um deck, so para o aviso.
  * @default 15
+ *
+ * @param Item Rules
+ * @text Regras da carta item
+ * @desc Por raridade, da Comum para cima, separadas por ";": "forca
+ * min-max, usos no maximo". A forca arredondada e o custo.
+ * @default 0-1 2; 1-1 2; 2-2 3; 3-3 4
+ *
+ * @param Item Formula
+ * @text Formula da carta item
+ * @desc "Duelo, condicao dificil, carta de resposta, acima de 1, estado
+ * repetido". Usos que cabem = 1 + 9 / (recarga + 1); os outros multiplicam.
+ * @default 9 0.75 0.5 0.5 0.5
+ *
+ * @param Item Limits
+ * @text Limites da carta item
+ * @desc "Recarga min-max, turno maximo da condicao, forca min-max da carta
+ * de resposta".
+ * @default 3-7 3 0-1
+ *
+ * @param Item Effect Values
+ * @text Valor dos efeitos (carta item)
+ * @desc Pontos de custo por uso: "efeito=valor" ou "efeito,parametro=valor".
+ * "x" = vezes o parametro do efeito (8=0.45x: 0,45 por ponto de ATK).
+ * @default 1=0.12x 2=0.3 3=-0.12x 4=0.2 5=0 6=0.3 7=0.12x 8=0.45x 9=-1+0.45x 10=-0.12x 11=-0.45x 12,1=0.8 13=2.2 14=0 15,0=1.1 15,1=0.6 16,0=0.6 16,1=0.3 17=0.12x 18=0 20=0 24=0 25=0 27=0 29,0=0.4 29,1=-0.5 30=2 31=0.3 33=0.6 34=0 35=0.8 36=0.45+0.12x 38=1x 39=0.3 40,0=0.8 40,1=0.5 41=0.3 42=0.5 45=0 46=0.3 48=0.2 49=0.6 50,10=0.25 50,30=1 51=0.3 52=0.12x 53,0=-0.9 53,1=0.9 54=0.5 55=0.3 56,0=1.3 56,1=0.9 57=0.4 58=1.7 59=0 60,0=0.9 60,1=-0.9 61=0.55x 62=1.3 63=1.7 64=0.6x 65=0.35 66=0.8 67=0.3 68=0.35 69=0.3 70,0=0.3 70,1=0.6 70,2=0.6 71=0.55x 72=2.2 73=0.8 80=0.1x 81=0 82=0.4x
+ *
+ * @param Item Banned Effects
+ * @text Efeitos fora das cartas item
+ * @desc Efeitos que decidem o duelo sozinhos, separados por espaco.
+ * @default 13 30 51 58 62 63 72
  *
  * @param Opponent Deck Event
  * @text Evento comum dos decks
@@ -196,6 +225,27 @@
  * Fora da regra vira aviso (nao impede salvar). "Aplicar a regra" leva cada
  * valor fora para o mais perto dentro da faixa e refaz o custo no fim;
  * condicoes dificeis e roubo de ATK ficam para ajustar a mao.
+ *
+ * Carta item: regras proprias, pela raridade (ela nao tem nivel, o "HP" e a
+ * recarga, o ATK nao e usado e os usos valem o duelo inteiro).
+ *
+ *   Forca           soma, por habilidade, de: valor do efeito x usos que
+ *                   cabem x condicao. O valor de cada efeito foi medido em
+ *                   duelos simulados (parametro "Valor dos efeitos").
+ *   Usos que cabem  o menor entre Usos e 1 + 9 / (recarga + 1).
+ *   Condicao        x 0,75 com condicao dificil; x 0,5 quando depende do deck
+ *                   inteiro do oponente (52, 53, 56, 57: carta de resposta).
+ *   Estados         Furia, Veneno, Regeneracao, Medo... nao acumulam na
+ *                   mesma carta: do segundo uso em diante conta metade.
+ *   Acima de 1      o que passar de 1 ponto conta metade (efeitos somados
+ *                   rendem cada vez menos no duelo).
+ *   Custo           a forca arredondada, de 0 a 3.
+ *   Raridade        Comum 0-1, Incomum 1, Rara 2, Lendaria 3 de forca; usos
+ *                   ate 2, 2, 3 e 4. Carta de resposta: 0-1 em qualquer uma.
+ *   Recarga         3 a 7 com 2 usos ou mais (com 1 uso nao importa).
+ *   Turno           condicao de turno ate o turno 3.
+ *   Momento         as duas habilidades precisam ativar no mesmo momento: a
+ *                   que ativa primeiro gasta a recarga e trava a outra.
  *
  * ============================================================================
  * Decks dos oponentes
@@ -476,6 +526,56 @@
     var HARD_RULES = [4, 5, 6, 7, 10, 14, 19, 22, 26, 28, 31, 32, 37, 40, 45, 48, 49, 52, 53, 56, 57, 60, 62, 64, 65, 90, 91];
     var COMPARE_RULES = [8, 9, 11, 12, 13, 15, 20, 21, 23, 24, 25, 27, 29, 30, 33, 34, 35, 36, 38, 39, 41, 92];
     var PASSIVE_EASY_TURN = 4;
+
+    // Carta item: regras por raridade, formula da forca e valor dos efeitos.
+    var FOE_DECK_RULES = [52, 53, 56, 57];
+    var STATE_EFFECTS = [29, 42, 60, 70];   // repetir na mesma carta nao acumula
+    var DEFAULT_ITEM_VALUES = '1=0.12x 2=0.3 3=-0.12x 4=0.2 5=0 6=0.3 7=0.12x 8=0.45x 9=-1+0.45x 10=-0.12x 11=-0.45x 12,1=0.8 13=2.2 14=0 ' +
+        '15,0=1.1 15,1=0.6 16,0=0.6 16,1=0.3 17=0.12x 18=0 20=0 24=0 25=0 27=0 29,0=0.4 29,1=-0.5 30=2 31=0.3 33=0.6 ' +
+        '34=0 35=0.8 36=0.45+0.12x 38=1x 39=0.3 40,0=0.8 40,1=0.5 41=0.3 42=0.5 45=0 46=0.3 48=0.2 49=0.6 50,10=0.25 ' +
+        '50,30=1 51=0.3 52=0.12x 53,0=-0.9 53,1=0.9 54=0.5 55=0.3 56,0=1.3 56,1=0.9 57=0.4 58=1.7 59=0 60,0=0.9 ' +
+        '60,1=-0.9 61=0.55x 62=1.3 63=1.7 64=0.6x 65=0.35 66=0.8 67=0.3 68=0.35 69=0.3 70,0=0.3 70,1=0.6 70,2=0.6 ' +
+        '71=0.55x 72=2.2 73=0.8 80=0.1x 81=0 ' +
+        '82=0.4x';
+
+    // "0-1 2; 1-1 2" -> [{ power: [0, 1], uses: 2 }, ...]
+    var ITEM_RULES = String(params['Item Rules'] || '0-1 2; 1-1 2; 2-2 3; 3-3 4').split(';').map(function (text) {
+        var list = words(text);
+        return { power: parseRange(list[0]) || [0, 3], uses: Number(list[1]) || 1 };
+    });
+
+    var ITEM_FORMULA = (function () {
+        var list = words(params['Item Formula'] || '9 0.75 0.5 0.5 0.5').map(function (w) { return Number(w.replace(',', '.')); });
+        return {
+            turns: isFinite(list[0]) ? list[0] : 9,
+            hard: isFinite(list[1]) ? list[1] : 0.75,
+            answer: isFinite(list[2]) ? list[2] : 0.5,
+            above: isFinite(list[3]) ? list[3] : 0.5,
+            state: isFinite(list[4]) ? list[4] : 0.5
+        };
+    })();
+
+    var ITEM_LIMITS = (function () {
+        var list = words(params['Item Limits'] || '3-7 3 0-1');
+        return { recharge: parseRange(list[0]) || [3, 7], turn: Number(list[1]) || 3, answer: parseRange(list[2]) || [0, 1] };
+    })();
+
+    var ITEM_BANNED = words(params['Item Banned Effects'] || '13 30 51 58 62 63 72').map(Number);
+
+    // "8=0.45x 36=0.45+0.12x 40,0=0.8" -> { '8': { base: 0, per: 0.45 }, ... }
+    var ITEM_VALUES = (function () {
+        var map = {};
+        words(params['Item Effect Values'] || DEFAULT_ITEM_VALUES).forEach(function (text) {
+            var cut = text.indexOf('=');
+            if (cut < 0) return;
+            var value = { base: 0, per: 0 };
+            (text.slice(cut + 1).match(/[+-]?[\d.]+x?/g) || []).forEach(function (term) {
+                value[/x$/.test(term) ? 'per' : 'base'] += parseFloat(term);
+            });
+            map[text.slice(0, cut)] = value;
+        });
+        return map;
+    })();
 
     var ELEMENT_NAMES = words(cardGameParam('Element Names', 'Vacina Vírus Data'));
     var ELEMENT_COLORS = words(cardGameParam('Element Colors', '#ff8a65 #c49bff #7dffa8'));
@@ -1626,11 +1726,125 @@
         }, 0);
     }
 
+    // Arredonda sem tropecar em 1,4999999 (0,6 x 2,5).
+    function roundPower(value) {
+        return Math.round(value + 1e-6);
+    }
+
+    function cents(value) {
+        return String(Math.round(value * 100) / 100).replace('.', ',');
+    }
+
+    // Pontos de custo de um uso do efeito; null = sem medida.
+    function itemEffectValue(effect) {
+        var value = ITEM_VALUES[effect.code + ',' + effect.param] || ITEM_VALUES[effect.code];
+        if (!value) return null;
+        var points = value.base + value.per * (Number(effect.param) || 0);
+        // A 3a carta do oponente muitas vezes nem entra, ou ja entrou.
+        return targetPos(effect) > 2 ? points / 2 : points;
+    }
+
+    function isAnswerSlot(slot) {
+        return slot.mode !== 'none' && countRules(slot, FOE_DECK_RULES) > 0;
+    }
+
+    // Forca da carta item, em pontos de custo, e a conta por extenso.
+    function itemPower(card) {
+        var out = { value: 0, text: '', unknown: [], weak: [], banned: [], answer: false };
+        var parts = [];
+        ['unit', 'party'].forEach(function (key) {
+            var slot = card[key];
+            if (slot.mode === 'none') return;
+            var fit = 1 + ITEM_FORMULA.turns / (Math.max(0, card.hp) + 1);
+            var uses = Math.min(Math.max(0, slot.repeats), fit);
+            var points = 0;
+            var terms = [];
+            slot.effects.forEach(function (e) {
+                var eff = EFFECT_BY_CODE[e.code];
+                if (!eff) return;
+                var value = itemEffectValue(e);
+                if (ITEM_BANNED.indexOf(e.code) >= 0) out.banned.push(eff.n);
+                if (value === null) out.unknown.push(eff.n);
+                else if (Math.abs(value) < 0.05) out.weak.push(eff.n);
+                var times = STATE_EFFECTS.indexOf(e.code) >= 0 && uses > 1 ? 1 + (uses - 1) * ITEM_FORMULA.state : uses;
+                points += (value || 0) * times;
+                terms.push(cents(value || 0) + ' × ' + cents(times) + (times === 1 ? ' uso' : ' usos'));
+            });
+            var hard = countRules(slot, HARD_RULES);
+            var answer = isAnswerSlot(slot);
+            var factor = answer ? ITEM_FORMULA.answer : hard ? ITEM_FORMULA.hard : 1;
+            if (answer) out.answer = true;
+            out.value += points * factor;
+            parts.push(slotLabel(key, true) + ' ' + (terms.length > 1 && factor !== 1 ? '(' + terms.join(' + ') + ')' : terms.join(' + ')) +
+                (factor === 1 ? '' : ' × ' + cents(factor) + (answer ? ' (carta de resposta)' : ' (condição difícil)')));
+        });
+        var sum = out.value;
+        if (sum > 1) out.value = 1 + (sum - 1) * ITEM_FORMULA.above;
+        out.text = parts.length ? parts.join(' + ') + ' = ' + cents(sum) +
+            (sum > 1 ? ' → ' + cents(out.value) + ' (o que passa de 1 conta metade)' : '') : 'sem habilidade';
+        return out;
+    }
+
+    function itemCostInfo(card) {
+        var power = itemPower(card);
+        var top = ITEM_RULES.reduce(function (max, r) { return Math.max(max, r.power[1]); }, 0);
+        var value = Math.min(Math.max(0, roundPower(power.value)), top);
+        return { value: value, text: power.text + ' → custo ' + value, power: power };
+    }
+
+    // Quando a habilidade dispara: "qualquer momento" sai no inicio do seu
+    // turno, que e quando a recarga termina.
+    function momentKey(slot) {
+        var win = timingWindow(slot);
+        return (win.active === false ? 'op' : 'seu') + (win.phase === null ? 0 : win.phase);
+    }
+
+    // Balanceamento da carta item: pela raridade, sem nivel.
+    function itemBalanceInfo(card) {
+        var rule = ITEM_RULES[Math.min(Math.max(0, card.rare), ITEM_RULES.length - 1)];
+        var info = { item: true, rule: { name: 'item ' + rareName(card.rare) }, kind: effectKind(card), rare: card.rare >= RARE_FROM, rows: [] };
+        function row(key, label, want, have, extra) {
+            var r = { key: key, label: label, want: want, have: have, ok: want.indexOf(have) >= 0 };
+            if (extra) Object.keys(extra).forEach(function (k) { r[k] = extra[k]; });
+            info.rows.push(r);
+        }
+        function problem(key, label, haveText, wantText) {
+            info.rows.push({ key: key, label: label, want: [], have: haveText, wantText: wantText, ok: false, manual: true });
+        }
+        info.cost = itemCostInfo(card);
+        var power = info.cost.power;
+        info.answer = power.answer;
+        row('cost', 'Custo (pontos)', [info.cost.value], card.cost, { why: info.cost.text });
+        row('power', 'Força', rangeValues(power.answer ? ITEM_LIMITS.answer : rule.power), Math.max(0, roundPower(power.value)),
+            { manual: true, why: power.answer ? 'carta de resposta' : 'raridade ' + rareName(card.rare), haveText: cents(power.value) });
+        var slots = ['unit', 'party'].filter(function (key) { return card[key].mode !== 'none'; });
+        var reuse = slots.some(function (key) { return card[key].repeats > 1; });
+        row('hp', 'Recarga', rangeValues(ITEM_LIMITS.recharge), card.hp, reuse ? null : { ok: true, none: true, haveText: 'não importa com 1 uso' });
+        slots.forEach(function (key) {
+            var slot = card[key];
+            var label = slotLabel(key, true);
+            var tempo = slotTempo(slot);
+            if (tempo) row(key + 'Tempo', 'Tempo (' + label + ')', rangeValues([1, ITEM_LIMITS.turn]), tempo.value, { slot: key, tempo: tempo });
+            row(key + 'Repeats', 'Repete (' + label + ')', rangeValues([0, rule.uses - 1]), slot.repeats - 1, { slot: key });
+            row(key + 'Hard', 'Condições difíceis (' + label + ')', [0, 1], countRules(slot, HARD_RULES), { slot: key, manual: true });
+            var stolen = stolenAtk(slot);
+            if (stolen) row(key + 'Steal', 'ATK roubado no total (' + label + ')', rangeValues([0, STEAL_LIMIT]), stolen, { slot: key, manual: true });
+        });
+        if (slots.length > 1 && momentKey(card.unit) !== momentKey(card.party)) {
+            problem('moment', 'Momento', 'as habilidades ativam em momentos diferentes', 'o mesmo momento (a primeira gasta a recarga e trava a outra)');
+        }
+        if (power.banned.length) problem('banned', 'Efeito', power.banned.join(', '), 'fora das cartas item (decide o duelo sozinho)');
+        if (power.weak.length) problem('weak', 'Efeito', power.weak.join(', '), 'outro efeito (este quase não rende numa carta item)');
+        if (power.unknown.length) problem('unknown', 'Efeito', power.unknown.join(', '), 'confira à mão (sem valor medido, ficou fora da força)');
+        return info;
+    }
+
     // Linhas da secao Balanceamento: { label, want: [valores], have, ok }.
     function balanceInfo(card) {
+        if (card.attr === ITEM_ATTR) return itemBalanceInfo(card);
         var rule = findLevelRule(card.level);
         var info = { rule: rule, kind: effectKind(card), rare: card.rare >= RARE_FROM, rows: [] };
-        if (!rule || card.attr === ITEM_ATTR) return info;
+        if (!rule) return info;
         var kind = info.kind;
         function row(key, label, want, have, extra) {
             var r = { key: key, label: label, want: want, have: have, ok: want ? want.indexOf(have) >= 0 : true };
@@ -3062,7 +3276,8 @@
     function balanceSection() {
         var c = S.card;
         if (c.attr === ITEM_ATTR) {
-            return '<div class="sec"><h3>Balanceamento</h3><p class="muted">Carta item: as regras de nível não se aplicam.</p></div>';
+            return '<div class="sec"><h3>Balanceamento</h3><div class="balinfo" id="dtcm-balinfo"></div><div id="dtcm-balance"></div>' +
+                '<div class="row"><button class="btn" data-act="balanceApply">Aplicar a regra no que estiver fora</button></div></div>';
         }
         var auto = findLevelRule(enemyLevelName(c.name));
         var opts = [['', 'Automático: ' + (auto ? auto.name + ' (inimigo ' + c.name + ')' : 'sem inimigo com este nome')]]
@@ -3085,34 +3300,36 @@
             el.innerHTML = '<p class="muted">Escolha o nível do Digimon para ver as regras.</p>';
             return;
         }
-        head.textContent = info.rule.name + ' · ' + (KIND_NAMES[info.kind] || 'sem habilidade') + ' · ' +
+        head.textContent = info.item ? 'Carta item · ' + rareName(S.card.rare) + (info.answer ? ' · carta de resposta' : '') +
+            ' · deck com até ' + DECK_POINTS + ' pontos' : info.rule.name + ' · ' + (KIND_NAMES[info.kind] || 'sem habilidade') + ' · ' +
             (info.rare ? 'rara/lendária' : 'comum/incomum') + ' · deck com até ' + DECK_POINTS + ' pontos';
         var html = '<table class="bal"><tr><th>Regra</th><th>Pela regra</th><th>Atual</th><th></th></tr>';
         info.rows.forEach(function (row) {
-            var want = esc(bandText(row.want));
+            var want = esc(row.wantText || bandText(row.want));
             if (/Repeats$/.test(row.key) && row.want) want += ' (Usos ' + bandText(row.want.map(function (n) { return n + 1; })) + ')';
-            var have = row.none ? 'sem condição de turno' : String(row.have);
+            var have = row.haveText || (row.none ? 'sem condição de turno' : String(row.have));
             var mark = row.none ? '<span class="muted">—</span>' : row.ok ? '<span class="good">✓</span>' : '<span class="warnc">!</span>';
             if (/Tempo$/.test(row.key) && row.want) want = 'turno ' + want;
             if (row.why) want += '<small>' + esc(row.why) + '</small>';
             html += '<tr' + (row.ok ? '' : ' class="off"') + '><td>' + esc(row.label) + '</td><td>' + want + '</td><td>' + esc(have) + '</td><td>' + mark + '</td></tr>';
         });
         html += '</table>';
-        if (S.card.party.mode !== 'none') {
+        if (info.item) {
+            html += '<p class="hint">Força em pontos de custo: valor do efeito × usos que cabem no duelo × condição. 1 ponto vale cerca de 15% de vitória.</p>';
+        } else if (S.card.party.mode !== 'none') {
             html += '<p class="hint">Os usos da Passiva se renovam a cada carta: na 1ª posição do deck ela pode render até 3 vezes mais.</p>';
         }
         el.innerHTML = html;
     }
 
     function balanceIssues(card) {
-        if (card.attr === ITEM_ATTR) return [];
         var info = balanceInfo(card);
         if (!info.rule) return [issue('info', 'Sem nível do Digimon: escolha em "Balanceamento" para conferir as regras.')];
         var out = [];
         info.rows.forEach(function (row) {
             if (row.ok || row.none || !row.want) return;
-            out.push(issue('warn', 'Regra (' + info.rule.name + ', ' + (KIND_NAMES[info.kind] || '') + '): ' + row.label + ' ' + row.have +
-                ' — pela regra ' + bandText(row.want) + (row.why ? ' (' + row.why + ')' : '') + '.'));
+            out.push(issue('warn', 'Regra (' + info.rule.name + (info.item ? '' : ', ' + (KIND_NAMES[info.kind] || '')) + '): ' + row.label + ' ' + (row.haveText || row.have) +
+                ' — pela regra ' + (row.wantText || bandText(row.want)) + (row.why ? ' (' + row.why + ')' : '') + '.'));
         });
         return out;
     }
@@ -3146,7 +3363,7 @@
             };
         });
         info.rows.forEach(function (row) {
-            if (row.ok || row.none || !row.want || !row.want.length) return;
+            if (row.ok || row.none || !row.want) return;
             if (row.manual) {
                 manual.push(row.label);
                 return;
@@ -3168,10 +3385,14 @@
                 manual.push(row.label);
             }
         });
-        var cost = costInfo(card, info.rule).value;
+        var cost = info.item ? itemCostInfo(card).value : costInfo(card, info.rule).value;
         if (card.cost !== cost) {
             card.cost = cost;
             changed.push('Custo (pontos)');
+        }
+        // Na carta item, menos usos ou outra recarga ja pode ter acertado a forca.
+        if (info.item) {
+            manual = itemBalanceInfo(card).rows.filter(function (row) { return !row.ok && row.manual; }).map(function (row) { return row.label; });
         }
         ['unit', 'party'].forEach(function (key) {
             var b = before[key];
@@ -6483,6 +6704,7 @@
         validateCard: validateCard,
         balanceInfo: balanceInfo,
         costInfo: costInfo,
+        itemPower: itemPower,
         balanceSection: balanceSection,
         renderBalance: renderBalance,
         applyBalance: applyBalance,
