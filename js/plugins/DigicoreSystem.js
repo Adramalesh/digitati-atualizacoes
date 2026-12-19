@@ -179,12 +179,17 @@
   function agentStatesWanted(equipsOf) {
     var wanted = {};
     var cache = {};
+    // IDs (do banco) das armaduras de cada um, lidos uma vez por conta.
     function has(actorId, armorId) {
       if (!cache[actorId]) {
         var actor = $gameActors.actor(actorId);
-        cache[actorId] = actor ? equipsOf(actor) : [];
+        cache[actorId] = (actor ? equipsOf(actor) : []).filter(function(item) {
+          return item && DataManager.isArmor(item);
+        }).map(function(item) {
+          return DataManager.getBaseItem(item).id;
+        });
       }
-      return equipsHave(cache[actorId], 'armor', armorId);
+      return cache[actorId].indexOf(armorId) >= 0;
     }
     AGENT_ACTOR_IDS.forEach(function(actorId) { wanted[actorId] = {}; });
     agentEffects().forEach(function(effect) {
@@ -387,17 +392,17 @@
       AGENT_ACTOR_IDS.forEach(function(actorId) {
         var actor = $gameActors.actor(actorId);
         if (!actor) return;
+        Object.keys(wanted[actorId]).map(Number).forEach(function(stateId) {
+          if (actor._states.indexOf(stateId) >= 0 || !actor.isAlive()) return;
+          if (wanted[actorId][stateId] && !isInParty(actorId)) return;
+          giveState(actor, stateId);
+          forgetResultMark(actor, stateId);
+        });
+        if (addOnly) return;
         effects.forEach(function(effect) {
           var stateId = effect.stateId;
-          var needsParty = wanted[actorId][stateId];
-          var has = actor.isStateAffected(stateId);
-          if (needsParty === undefined) {
-            if (!has || addOnly) return;
-            actor.removeState(stateId);
-          } else {
-            if (has || !actor.isAlive() || (needsParty && !isInParty(actorId))) return;
-            giveState(actor, stateId);
-          }
+          if (wanted[actorId][stateId] !== undefined || actor._states.indexOf(stateId) < 0) return;
+          actor.removeState(stateId);
           forgetResultMark(actor, stateId);
         });
       });
