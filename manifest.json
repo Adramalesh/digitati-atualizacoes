@@ -3,7 +3,7 @@
  "arquivos": {
   "data/Actors.json": "93a9110c0095a59c8420985602fc092390680abb",
   "data/Animations.json": "59b71ac17d0c5d9312b6be87afaf07ef966ee549",
-  "data/Armors.json": "452d4d3e1d40666b0682946aa0bee09c6b8c33dd",
+  "data/Armors.json": "4c4c661ae380eb8fb54ad1fe52c5f8da27213b2c",
   "data/BattleHUD.json": "6a621746c456076383c360595b7c536ba9583e77",
   "data/Classes.json": "0b934cb1671f2810e6461fc9a8b9b3d940f3ad93",
   "data/CommonEvents.json": "2b623cb59f2af46de4ff3bcf3a5025a824db6419",
@@ -631,7 +631,7 @@
   "data/Notes.json": "7e453988ca21b255132e2129ab00d53d83195fd6",
   "data/Parameters.json": "0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc",
   "data/Skills.json": "77dd5a27ff1eb396003ad3b2dace5071ede52f97",
-  "data/States.json": "0df6f7bb055f8146da75cbcd056314bc8c58ae1b",
+  "data/States.json": "dd7361fb2bfa81433ef343df3aec98303094c3c6",
   "data/System.json": "db5986d7cf3b98f76b8051e6a60af196ca79ef80",
   "data/Tilesets.json": "1e6464868f18726d17a821ec0a89e65579d0a8f6",
   "data/Troops.json": "98f91210a1d98e6a57deb19fd2810bbfa6729fe3",
