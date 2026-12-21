@@ -260,8 +260,9 @@
         ctx.save();
         cutPath(ctx, x, y, w, h, CUT);
         var fill = ctx.createLinearGradient(0, y, 0, y + h);
-        fill.addColorStop(0, 'rgba(12, 26, 52, 0.96)');
-        fill.addColorStop(1, 'rgba(5, 11, 24, 0.97)');
+        var device = window.DTUI && window.DTUI.isDigivice && window.DTUI.isDigivice();
+        fill.addColorStop(0, device ? 'rgba(20, 27, 36, 0.96)' : 'rgba(12, 26, 52, 0.96)');
+        fill.addColorStop(1, device ? 'rgba(7, 10, 14, 0.97)' : 'rgba(5, 11, 24, 0.97)');
         ctx.fillStyle = fill;
         ctx.fill();
         ctx.clip();

@@ -29,6 +29,22 @@
  * @require 1
  * @default Interface beep 82
  *
+ * @param Style
+ * @text Estilo do visual
+ * @type select
+ * @option Digivice
+ * @option Padrão
+ * @desc Estilo inicial. Digivice: cantos cortados, paineis como telas de
+ * LCD, numeros em LCD e barras em blocos. Padrão: visual arredondado.
+ * O jogador troca em Opcoes (vale para todos os saves).
+ * @default Digivice
+ *
+ * @param Style Option Name
+ * @text Nome da opcao de estilo
+ * @desc Nome da opcao na tela de Opcoes. Vazio = sem opcao (fica o
+ * estilo do parametro acima).
+ * @default Estilo do visual
+ *
  * @help
  * ============================================================================
  * D-Terminal
@@ -140,6 +156,14 @@ window.Imported.DT_DTerminal = true;
     var _logoIcon = paramNumber('Logo Icon', 882);
     var _currencyIcon = paramNumber('Currency Icon', 464);
     var _bootSe = params['Boot SE'] !== undefined ? String(params['Boot SE']) : 'Interface beep 82';
+    // Estilo do visual: 1 = Padrao, 2 = Digivice. O parametro e o valor
+    // inicial; a opcao (ConfigManager) guarda a escolha do jogador.
+    var STYLE_SYMBOL = 'dtUiStyle';
+    var STYLE_LABELS = ['Padrão', 'Digivice'];
+    var _styleDefault = /^padr/i.test(String(params['Style'] || 'Digivice').trim()) ? 1 : 2;
+    var _styleOptionName = params['Style Option Name'] === undefined ? 'Estilo do visual'
+        : String(params['Style Option Name']).trim();
+    var _styleOverride = null;
 
     //=========================================================================
     // Paleta e helpers de desenho (mesma linguagem do DT_UpdateSystem.js)
@@ -147,6 +171,7 @@ window.Imported.DT_DTerminal = true;
 
     var ACCENT = '#4fd8ff';
     var ACCENT_SOFT = 'rgba(79, 216, 255, 0.35)';
+    // No Digivice, o fillRoundRect troca estas cores pelo fundo de tela.
     var PANEL_BG = 'rgba(8, 16, 34, 0.88)';
     var CARD_BG = 'rgba(12, 22, 44, 0.92)';
     var MUTED = '#9fb3c8';
@@ -274,22 +299,164 @@ window.Imported.DT_DTerminal = true;
         ctx.closePath();
     }
 
+    //=========================================================================
+    // Estilo Digivice (parametro "Estilo do visual"): cantos cortados a 45
+    // graus, paineis como telas de LCD (pontos + linhas de varredura), selos
+    // em etiqueta de pontas cortadas e barras em blocos. Os plugins DT chamam
+    // UI.fillRoundRect / drawPill / drawBar na hora de desenhar, entao a troca
+    // vale para todas as telas. Circulos (w = h, r = metade) continuam redondos.
+    //=========================================================================
+
+    function styleLevel(value) {
+        var n = Number(value);
+        return n === 1 || n === 2 ? n : _styleDefault;
+    }
+
+    function isDigivice() {
+        if (_styleOverride !== null) return _styleOverride;
+        if (!_styleOptionName) return _styleDefault === 2;
+        return styleLevel(ConfigManager[STYLE_SYMBOL]) === 2;
+    }
+
+    // Desenha fn com um estilo fixo (previa da tela de Opcoes).
+    function withStyle(digivice, fn, thisArg) {
+        var saved = _styleOverride;
+        _styleOverride = !!digivice;
+        try {
+            return fn.call(thisArg);
+        } finally {
+            _styleOverride = saved;
+        }
+    }
+
+    // Estilo trocado com a tela aberta: redesenha as janelas da cena.
+    function refreshStyle() {
+        var scene = SceneManager._scene;
+        if (!scene) return;
+        var visit = function (node) {
+            if (node instanceof Window) {
+                if (node._dtPanel) node._dtPanel._w = -1;
+                if (typeof node.refresh === 'function') {
+                    try {
+                        node.refresh();
+                    } catch (e) {
+                        console.warn('DT_DTerminal: refresh do estilo', e);
+                    }
+                }
+            }
+            (node.children || []).forEach(visit);
+        };
+        visit(scene);
+    }
+
+    // Cores de painel antigas (azul-marinho) viram o fundo escuro de tela.
+    var PANEL_FILL_RE = /^rgba\(\s*(?:8,\s*16,\s*34|12,\s*22,\s*44|10,\s*16,\s*30|10,\s*14,\s*30|6,\s*12,\s*28|6,\s*16,\s*28|11,\s*16,\s*21|14,\s*20,\s*26)\s*,\s*([\d.]+)\s*\)$/;
+    var SCREEN_RGB = '11, 16, 21';
+
+    function screenFill(alpha) {
+        return 'rgba(' + SCREEN_RGB + ', ' + alpha + ')';
+    }
+
+    function panelAlpha(fill) {
+        if (typeof fill !== 'string') return -1;
+        var m = PANEL_FILL_RE.exec(fill);
+        return m ? Number(m[1]) : -1;
+    }
+
+    function chamferPath(ctx, x, y, w, h, c) {
+        c = Math.max(0, Math.min(c, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + c, y);
+        ctx.lineTo(x + w - c, y);
+        ctx.lineTo(x + w, y + c);
+        ctx.lineTo(x + w, y + h - c);
+        ctx.lineTo(x + w - c, y + h);
+        ctx.lineTo(x + c, y + h);
+        ctx.lineTo(x, y + h - c);
+        ctx.lineTo(x, y + c);
+        ctx.closePath();
+    }
+
+    // Etiqueta: lados retos e pontas cortadas (no lugar da pilula).
+    function tagPath(ctx, x, y, w, h, k) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + h / 2);
+        ctx.lineTo(x + k, y);
+        ctx.lineTo(x + w - k, y);
+        ctx.lineTo(x + w, y + h / 2);
+        ctx.lineTo(x + w - k, y + h);
+        ctx.lineTo(x + k, y + h);
+        ctx.closePath();
+    }
+
+    function shapePath(ctx, x, y, w, h, r) {
+        if (r <= 0 || !isDigivice()) {
+            roundRectPath(ctx, x, y, w, h, r);
+            return;
+        }
+        if (Math.abs(w - h) < 1 && r >= Math.min(w, h) / 2 - 0.5) {
+            roundRectPath(ctx, x, y, w, h, r);
+        } else if (w > h && r >= h / 2 - 0.5) {
+            tagPath(ctx, x, y, w, h, Math.max(2, Math.round(h * 0.38)));
+        } else {
+            chamferPath(ctx, x, y, w, h, Math.max(1.5, Math.round(r * 0.75)));
+        }
+    }
+
+    // Textura de tela (pontos + varredura), feita uma vez.
+    var _screenTexture = null;
+    function screenTexture() {
+        if (!_screenTexture) {
+            var canvas = document.createElement('canvas');
+            canvas.width = 4;
+            canvas.height = 4;
+            var t = canvas.getContext('2d');
+            t.fillStyle = 'rgba(255, 255, 255, 0.035)';
+            t.fillRect(1, 1, 1, 1);
+            t.fillStyle = 'rgba(0, 0, 0, 0.20)';
+            t.fillRect(0, 3, 4, 1);
+            _screenTexture = canvas;
+        }
+        return _screenTexture;
+    }
+
+    function drawScreenTexture(ctx, x, y, w, h, r, alpha) {
+        ctx.save();
+        shapePath(ctx, x, y, w, h, r);
+        ctx.clip();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.fillStyle = ctx.createPattern(screenTexture(), 'repeat');
+        ctx.fillRect(x, y, w, h);
+        var glare = ctx.createLinearGradient(0, y, 0, y + Math.min(h, 60));
+        glare.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+        glare.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = glare;
+        ctx.fillRect(x, y, w, Math.min(h, 60));
+        ctx.restore();
+    }
+
     function fillRoundRect(bitmap, x, y, w, h, r, fill, stroke, lineWidth) {
         if (w <= 0 || h <= 0) return;
         r = Math.min(r, w / 2, h / 2);
         var ctx = bitmap._context;
+        var alpha = isDigivice() ? panelAlpha(fill) : -1;
+        if (alpha >= 0) fill = screenFill(alpha);
         ctx.save();
-        roundRectPath(ctx, x, y, w, h, r);
+        shapePath(ctx, x, y, w, h, r);
         if (fill) {
             ctx.fillStyle = fill;
             ctx.fill();
         }
+        ctx.restore();
+        if (alpha > 0 && w >= 90 && h >= 34) drawScreenTexture(ctx, x, y, w, h, r, alpha);
         if (stroke) {
+            ctx.save();
+            shapePath(ctx, x, y, w, h, r);
             ctx.strokeStyle = stroke;
             ctx.lineWidth = lineWidth || 2;
             ctx.stroke();
+            ctx.restore();
         }
-        ctx.restore();
         bitmap._setDirty();
     }
 
@@ -301,10 +468,11 @@ window.Imported.DT_DTerminal = true;
         bitmap.blt(iconSet, iconIndex % 16 * pw, Math.floor(iconIndex / 16) * ph, pw, ph, x, y, size, size);
     }
 
-    // Selo arredondado; alignRight: x e a borda direita. Retorna a largura.
+    // Selo arredondado (etiqueta no Digivice); alignRight: x e a borda
+    // direita. Retorna a largura.
     function drawPill(bitmap, text, x, y, h, fill, stroke, color, fontSize, alignRight) {
         bitmap.fontSize = fontSize;
-        var w = bitmap.measureTextWidth(text) + 20;
+        var w = bitmap.measureTextWidth(text) + (isDigivice() ? 26 : 20);
         var px = alignRight ? x - w : x;
         fillRoundRect(bitmap, px, y, w, h, h / 2, fill, stroke, 1.5);
         bitmap.textColor = color;
@@ -312,12 +480,230 @@ window.Imported.DT_DTerminal = true;
         return w;
     }
 
+    // Medidor em blocos (Digivice). c1 = base, c2 = topo de cada bloco.
+    function drawSegBar(bitmap, x, y, w, h, rate, c1, c2, count) {
+        if (w <= 0 || h <= 0) return;
+        var ctx = bitmap._context;
+        var gap = h >= 8 ? 2 : 1;
+        if (!count) count = Math.max(4, Math.round((w + gap) / (Math.max(5, h * 0.7) + gap)));
+        var bw = (w - gap * (count - 1)) / count;
+        rate = Math.max(0, Math.min(1, rate));
+        var lit = rate > 0 ? Math.max(1, Math.round(rate * count)) : 0;
+        ctx.save();
+        for (var i = 0; i < count; i++) {
+            var bx = Math.round(x + i * (bw + gap));
+            var bwi = Math.max(1, Math.round(x + (i + 1) * (bw + gap) - gap) - bx);
+            if (i < lit) {
+                var g = ctx.createLinearGradient(0, y, 0, y + h);
+                g.addColorStop(0, c2);
+                g.addColorStop(1, c1);
+                ctx.fillStyle = g;
+                ctx.fillRect(bx, y, bwi, h);
+                if (h >= 6) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                    ctx.fillRect(bx, y, bwi, Math.max(1, Math.round(h * 0.15)));
+                }
+            } else {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+                ctx.fillRect(bx, y, bwi, h);
+                if (h >= 6 && bwi >= 3) {
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(bx + 0.5, y + 0.5, bwi - 1, h - 1);
+                }
+            }
+        }
+        ctx.restore();
+        bitmap._setDirty();
+    }
+
     function drawBar(bitmap, x, y, w, h, rate) {
+        var theme = currentTheme();
+        if (isDigivice()) {
+            drawSegBar(bitmap, x, y, w, h, rate, theme.deep, theme.color);
+            return;
+        }
         fillRoundRect(bitmap, x, y, w, h, h / 2, 'rgba(255, 255, 255, 0.12)', null);
         if (rate <= 0) return;
         var fillW = Math.max(h, Math.floor(w * Math.min(1, rate)));
-        var theme = currentTheme();
         bitmap.gradientFillRect(x + 1, y + 1, fillW - 2, h - 2, theme.deep, theme.color);
+    }
+
+    // Digitos de LCD de 7 segmentos. Segmentos de largura cheia (cantos
+    // encostados): le como digito de pixel mesmo pequeno. Os apagados ficam
+    // visiveis em "off", como num visor de verdade.
+    var LCD_SEGMENTS = {
+        '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd',
+        '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', ' ': ''
+    };
+
+    function lcdDigitWidth(h) {
+        return Math.round(h * 0.62);
+    }
+
+    function lcdGap(h) {
+        return Math.max(2, Math.round(h * 0.2));
+    }
+
+    function drawLcdDigit(ctx, ch, x, y, h, on, off) {
+        var w = lcdDigitWidth(h);
+        var t = Math.max(2, Math.round(h * 0.17));
+        var m = Math.round((h - t) / 2);
+        var lit = LCD_SEGMENTS[ch] || '';
+        var segs = {
+            a: [x, y, w, t], g: [x, y + m, w, t], d: [x, y + h - t, w, t],
+            f: [x, y, t, m + t], b: [x + w - t, y, t, m + t],
+            e: [x, y + m, t, h - m], c: [x + w - t, y + m, t, h - m]
+        };
+        var keys = Object.keys(segs);
+        if (off) {
+            ctx.fillStyle = off;
+            keys.forEach(function (k) {
+                if (lit.indexOf(k) < 0) ctx.fillRect(segs[k][0], segs[k][1], segs[k][2], segs[k][3]);
+            });
+        }
+        ctx.fillStyle = on;
+        keys.forEach(function (k) {
+            if (lit.indexOf(k) >= 0) ctx.fillRect(segs[k][0], segs[k][1], segs[k][2], segs[k][3]);
+        });
+    }
+
+    // Largura de um texto em LCD (so digitos, '-' e espaco).
+    function lcdWidth(text, h) {
+        var n = String(text).length;
+        return n > 0 ? n * lcdDigitWidth(h) + (n - 1) * lcdGap(h) : 0;
+    }
+
+    // Numero em LCD. alignRight: x e a borda direita. digits: completa com
+    // posicoes apagadas a esquerda. Retorna a largura.
+    function drawLcd(bitmap, text, x, y, h, on, off, alignRight, digits) {
+        var str = String(text);
+        if (digits) while (str.length < digits) str = ' ' + str;
+        var total = lcdWidth(str, h);
+        var sx = Math.round(alignRight ? x - total : x);
+        var ctx = bitmap._context;
+        ctx.save();
+        for (var i = 0; i < str.length; i++) {
+            drawLcdDigit(ctx, str[i], sx + i * (lcdDigitWidth(h) + lcdGap(h)), Math.round(y), h, on, off);
+        }
+        ctx.restore();
+        bitmap._setDirty();
+        return total;
+    }
+
+    function isLcdText(text) {
+        return /^[0-9 -]+$/.test(String(text));
+    }
+
+    // Visor de LCD: fundo escuro, textura de tela e borda.
+    function drawScreen(bitmap, x, y, w, h, cut, stroke) {
+        var ctx = bitmap._context;
+        ctx.save();
+        chamferPath(ctx, x, y, w, h, cut);
+        ctx.fillStyle = 'rgba(5, 8, 11, 0.96)';
+        ctx.fill();
+        ctx.restore();
+        drawScreenTexture(ctx, x, y, w, h, 0, 1);
+        ctx.save();
+        chamferPath(ctx, x, y, w, h, cut);
+        ctx.strokeStyle = stroke || 'rgba(0, 0, 0, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+        bitmap._setDirty();
+    }
+
+    // Parafuso da carcaca.
+    function drawScrew(bitmap, cx, cy, r) {
+        var ctx = bitmap._context;
+        ctx.save();
+        var g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, 0, cx, cy, r);
+        g.addColorStop(0, '#56606e');
+        g.addColorStop(1, '#1d232c');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.strokeStyle = '#0b0e12';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.6, cy + r * 0.25);
+        ctx.lineTo(cx + r * 0.6, cy - r * 0.25);
+        ctx.stroke();
+        ctx.restore();
+        bitmap._setDirty();
+    }
+
+    // LED de situacao. rgb: '110, 255, 150'.
+    function drawLed(bitmap, cx, cy, r, rgb, lit) {
+        var ctx = bitmap._context;
+        ctx.save();
+        if (lit) {
+            var glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 3);
+            glow.addColorStop(0, 'rgba(' + rgb + ', 0.55)');
+            glow.addColorStop(1, 'rgba(' + rgb + ', 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.fillStyle = lit ? 'rgb(' + rgb + ')' : 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        if (lit) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.fillRect(cx - r * 0.45, cy - r * 0.55, r * 0.5, r * 0.4);
+        }
+        ctx.restore();
+        bitmap._setDirty();
+    }
+
+    // Carcaca do aparelho: casca escura em degrade, friso na cor do tema e
+    // diagonais cheias nos cantos cortados de cima-esquerda e baixo-direita.
+    function drawDeviceShell(bitmap, x, y, w, h, cut, color, soft) {
+        var ctx = bitmap._context;
+        ctx.save();
+        var g = ctx.createLinearGradient(0, y, 0, y + h);
+        g.addColorStop(0, 'rgba(28, 36, 48, 0.97)');
+        g.addColorStop(1, 'rgba(13, 18, 25, 0.97)');
+        chamferPath(ctx, x, y, w, h, cut);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = '#020407';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        chamferPath(ctx, x + 3, y + 3, w - 6, h - 6, cut - 1.5);
+        ctx.strokeStyle = soft;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'square';
+        ctx.beginPath();
+        ctx.moveTo(x + 3, y + cut + 1);
+        ctx.lineTo(x + cut + 1, y + 3);
+        ctx.moveTo(x + w - 3, y + h - cut - 1);
+        ctx.lineTo(x + w - cut - 1, y + h - 3);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.fillRect(x + cut, y + 1, w - cut * 2, 1);
+        ctx.restore();
+        bitmap._setDirty();
+    }
+
+    // Pegada da carcaca (frisos horizontais) entre os parafusos.
+    function drawGrip(bitmap, x, y, w, rows) {
+        for (var i = 0; i < rows; i++) {
+            bitmap.fillRect(x, y + i * 6, w, 2, 'rgba(0, 0, 0, 0.55)');
+            bitmap.fillRect(x, y + i * 6 + 2, w, 1, 'rgba(255, 255, 255, 0.06)');
+        }
     }
 
     // Simbolo de "ligar/desligar" desenhado (nao ha icone equivalente).
@@ -2282,6 +2668,21 @@ window.Imported.DT_DTerminal = true;
         drawPill: drawPill,
         drawBar: drawBar,
         drawPowerSymbol: drawPowerSymbol,
+        // Estilo Digivice (ver "Estilo do visual").
+        isDigivice: isDigivice,
+        withStyle: withStyle,
+        refreshStyle: refreshStyle,
+        shapePath: shapePath,
+        chamferPath: chamferPath,
+        drawSegBar: drawSegBar,
+        drawLcd: drawLcd,
+        lcdWidth: lcdWidth,
+        isLcdText: isLcdText,
+        drawScreen: drawScreen,
+        drawScrew: drawScrew,
+        drawLed: drawLed,
+        drawDeviceShell: drawDeviceShell,
+        drawGrip: drawGrip,
         formatNumber: formatNumber,
         skinWindow: skinWindow,
         Window_DTPanel: Window_DTPanel,
@@ -2332,4 +2733,110 @@ window.Imported.DT_DTerminal = true;
             return currentTheme().soft;
         }
     });
+
+    //=========================================================================
+    // Opcao "Estilo do visual" (Padrao / Digivice) na tela de Opcoes. Fica no
+    // config (vale para todos os saves) e redesenha a tela na hora.
+    //=========================================================================
+
+    var _ConfigManager_makeData = ConfigManager.makeData;
+    ConfigManager.makeData = function () {
+        var config = _ConfigManager_makeData.call(this);
+        config[STYLE_SYMBOL] = styleLevel(this[STYLE_SYMBOL]);
+        return config;
+    };
+
+    var _ConfigManager_applyData = ConfigManager.applyData;
+    ConfigManager.applyData = function (config) {
+        _ConfigManager_applyData.call(this, config);
+        this[STYLE_SYMBOL] = styleLevel(config[STYLE_SYMBOL]);
+    };
+
+    ConfigManager[STYLE_SYMBOL] = _styleDefault;
+
+    // Previa: o mesmo painel desenhado no estilo do nivel.
+    function drawStylePreview(bitmap, x, y, w, h, level) {
+        withStyle(level === 2, function () {
+            var pw = Math.min(w - 20, 280);
+            var ph = Math.min(h - 12, 74);
+            var px = x + Math.floor((w - pw) / 2);
+            var py = y + Math.floor((h - ph) / 2);
+            fillRoundRect(bitmap, px, py, pw, ph, 14, 'rgba(8, 16, 34, 0.94)', ACCENT_SOFT, 2);
+            if (window.DTUI.drawCorners) window.DTUI.drawCorners(bitmap, px + 4, py + 4, pw - 8, ph - 8, 12, ACCENT);
+            drawPill(bitmap, 'Nv. 25', px + 14, py + 12, 20, 'rgba(79, 216, 255, 0.22)', ACCENT, '#ffffff', 12, false);
+            var gauge = { label: 'HP', value: '284/371', rate: 284 / 371, c1: BASE_THEME.deep, c2: BASE_THEME.color, tint: BASE_THEME.light };
+            if (window.DTUI.drawValueGauge) {
+                window.DTUI.drawValueGauge(bitmap, px + 14, py + ph - 32, pw - 28, 20, gauge);
+            } else {
+                drawBar(bitmap, px + 14, py + ph - 24, pw - 28, 8, gauge.rate);
+            }
+        });
+    }
+
+    if (_styleOptionName) {
+        var _Window_Options_addGeneralOptions = Window_Options.prototype.addGeneralOptions;
+        Window_Options.prototype.addGeneralOptions = function () {
+            _Window_Options_addGeneralOptions.call(this);
+            this.addCommand(_styleOptionName, STYLE_SYMBOL);
+        };
+
+        var _Window_Options_statusText = Window_Options.prototype.statusText;
+        Window_Options.prototype.statusText = function (index) {
+            if (this.commandSymbol(index) === STYLE_SYMBOL) {
+                return STYLE_LABELS[styleLevel(this.getConfigValue(STYLE_SYMBOL)) - 1];
+            }
+            return _Window_Options_statusText.call(this, index);
+        };
+
+        // Dir./Esq. escolhem; Confirmar alterna.
+        var STYLE_STEP = { processOk: 0, cursorRight: 1, cursorLeft: -1 };
+        Object.keys(STYLE_STEP).forEach(function (method) {
+            var base = Window_Options.prototype[method];
+            Window_Options.prototype[method] = function () {
+                if (this.commandSymbol(this.index()) !== STYLE_SYMBOL) {
+                    base.apply(this, arguments);
+                    return;
+                }
+                var value = styleLevel(this.getConfigValue(STYLE_SYMBOL));
+                var step = STYLE_STEP[method];
+                var next = step === 0 ? value % 2 + 1 : Math.max(1, Math.min(2, value + step));
+                if (next === value) return;
+                this.changeValue(STYLE_SYMBOL, next);
+                reopenOptions(this);
+            };
+        });
+
+        // Molduras e fundos da tela sao montados uma vez so: reabre a tela
+        // de Opcoes no mesmo item para tudo sair no estilo novo.
+        var _reopen = null;
+
+        function reopenOptions(win) {
+            var scene = SceneManager._scene;
+            if (!(scene instanceof Scene_Options) || scene._optionsWindow !== win) {
+                refreshStyle();
+                return;
+            }
+            _reopen = { index: win.index(), scroll: win._scrollY || 0 };
+            SceneManager.goto(Scene_Options);
+        }
+
+        var _Scene_Options_start = Scene_Options.prototype.start;
+        Scene_Options.prototype.start = function () {
+            _Scene_Options_start.call(this);
+            var reopen = _reopen;
+            _reopen = null;
+            var win = this._optionsWindow;
+            if (!reopen || !win) return;
+            if (win.setDTScroll) win.setDTScroll(reopen.scroll);
+            win.select(reopen.index);
+            if (win.ensureCursorVisible) win.ensureCursorVisible();
+        };
+
+        window.DTUI.optionLevels = window.DTUI.optionLevels || {};
+        window.DTUI.optionLevels[STYLE_SYMBOL] = {
+            max: 2,
+            labels: STYLE_LABELS,
+            preview: drawStylePreview
+        };
+    }
 })();

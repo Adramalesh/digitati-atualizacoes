@@ -372,7 +372,25 @@
         };
     }
 
+    function digivice() {
+        var dtui = window.DTUI;
+        return !!(dtui && dtui.isDigivice && dtui.isDigivice());
+    }
+
     function shapePath(ctx, w, h, c, r) {
+        if (digivice()) {
+            ctx.beginPath();
+            ctx.moveTo(c.nw ? r : 0, 0);
+            ctx.lineTo(c.ne ? w - r : w, 0);
+            if (c.ne) ctx.lineTo(w, r);
+            ctx.lineTo(w, c.se ? h - r : h);
+            if (c.se) ctx.lineTo(w - r, h);
+            ctx.lineTo(c.sw ? r : 0, h);
+            if (c.sw) ctx.lineTo(0, h - r);
+            ctx.lineTo(0, c.nw ? r : 0);
+            ctx.closePath();
+            return;
+        }
         ctx.beginPath();
         ctx.moveTo(c.nw ? r : 0, 0);
         ctx.lineTo(c.ne ? w - r : w, 0);
@@ -406,6 +424,16 @@
         if (mask & EDGE_W) {
             ctx.moveTo(o, c.nw ? r : 0);
             ctx.lineTo(o, c.sw ? h - r : h);
+        }
+        var cut = digivice();
+        if (cut) {
+            // Diagonais entre as pontas das bordas (canto cortado).
+            if (c.nw) { ctx.moveTo(o, r); ctx.lineTo(r, o); }
+            if (c.ne) { ctx.moveTo(w - r, o); ctx.lineTo(w - o, r); }
+            if (c.se) { ctx.moveTo(w - o, h - r); ctx.lineTo(w - r, h - o); }
+            if (c.sw) { ctx.moveTo(r, h - o); ctx.lineTo(o, h - r); }
+            ctx.stroke();
+            return;
         }
         if (c.nw) {
             ctx.moveTo(o, r);
@@ -504,7 +532,7 @@
         var w = size || $gameMap.tileWidth();
         var h = size || $gameMap.tileHeight();
         level = level || intensityLevel();
-        var key = w + 'x' + h + '|' + level + '|' + look.color + '|' + look.fill + '|' + mask;
+        var key = w + 'x' + h + '|' + level + '|' + look.color + '|' + look.fill + '|' + mask + '|' + (digivice() ? 'd' : 'p');
         var bitmap = _bitmapCache[key];
         if (!bitmap) {
             bitmap = new Bitmap(w, h);
@@ -718,7 +746,7 @@
             this.blendMode = Graphics.BLEND_NORMAL;
             this.z = AREA_Z;
             var look = actionIsSupport() ? LOOKS.areaSupport : LOOKS.area;
-            var key = [size, minSize, type, dir, look.id, intensityLevel()].join('|');
+            var key = [size, minSize, type, dir, look.id, intensityLevel(), digivice() ? 'd' : 'p'].join('|');
             if (this._dtAreaKey !== key) {
                 this._dtAreaKey = key;
                 this._size = size;

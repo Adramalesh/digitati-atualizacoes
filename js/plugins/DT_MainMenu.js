@@ -289,6 +289,10 @@
 
     // Barra com o rotulo e os valores (atual/maximo) por dentro.
     function drawValueGauge(bitmap, x, y, w, h, g) {
+        if (UI.isDigivice && UI.isDigivice()) {
+            drawDigiviceGauge(bitmap, x, y, w, h, g);
+            return;
+        }
         var ctx = bitmap._context;
         UI.fillRoundRect(bitmap, x, y, w, h, 4, 'rgba(2, 6, 16, 0.78)', 'rgba(255, 255, 255, 0.16)', 1);
         var rate = Math.max(0, Math.min(1, g.rate));
@@ -318,6 +322,75 @@
         }
         bitmap.textColor = '#ffffff';
         bitmap.drawText(g.value, x + 6, y, w - 12, h, 'right');
+        bitmap.outlineColor = outlineColor;
+        bitmap.outlineWidth = outlineWidth;
+    }
+
+    // Estilo Digivice: etiqueta com o rotulo, medidor em blocos e o valor
+    // atual em LCD (o maximo em letra pequena). Sem espaco, so os blocos com
+    // o valor por cima.
+    function drawDigiviceGauge(bitmap, x, y, w, h, g) {
+        var ctx = bitmap._context;
+        var rate = Math.max(0, Math.min(1, g.rate));
+        var m = /^(\d+)\/(\d+)$/.exec(String(g.value));
+        var lcdH = Math.max(8, h - 4);
+        bitmap.fontSize = Math.max(10, Math.round(h * 0.55));
+        var labelW = Math.max(26, Math.round(bitmap.measureTextWidth(g.label) + h * 0.76 + 8));
+        var current = m ? m[1] : '';
+        var maxText = m ? '/' + m[2] : '';
+        var digits = m ? Math.max(3, m[2].length) : 0;
+        var valueW = m ? UI.lcdWidth(new Array(digits + 1).join('8'), lcdH) + 4 + bitmap.measureTextWidth(maxText)
+            : bitmap.measureTextWidth(g.value);
+        var barX = x + labelW + 6;
+        var barW = w - labelW - 6 - valueW - 8;
+        if (barW < 40) {
+            UI.drawSegBar(bitmap, x, y + 2, w, h - 4, rate, g.c1, g.c2);
+            var oc = bitmap.outlineColor;
+            var ow = bitmap.outlineWidth;
+            bitmap.outlineColor = 'rgba(0, 0, 0, 0.85)';
+            bitmap.outlineWidth = 3;
+            bitmap.fontSize = Math.max(10, h - 4);
+            bitmap.textColor = '#ffffff';
+            bitmap.drawText(g.value, x + 6, y, w - 12, h, 'right');
+            bitmap.outlineColor = oc;
+            bitmap.outlineWidth = ow;
+            return;
+        }
+        // Etiqueta do rotulo na cor do recurso.
+        var k = Math.max(2, Math.round(h * 0.38));
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x, y + h / 2);
+        ctx.lineTo(x + k, y);
+        ctx.lineTo(x + labelW - k, y);
+        ctx.lineTo(x + labelW, y + h / 2);
+        ctx.lineTo(x + labelW - k, y + h);
+        ctx.lineTo(x + k, y + h);
+        ctx.closePath();
+        ctx.fillStyle = g.c2;
+        ctx.fill();
+        ctx.restore();
+        var outlineColor = bitmap.outlineColor;
+        var outlineWidth = bitmap.outlineWidth;
+        bitmap.outlineWidth = 0;
+        bitmap.textColor = '#06101c';
+        bitmap.drawText(g.label, x, y + 1, labelW, h, 'center');
+        UI.drawSegBar(bitmap, barX, y + 2, barW, h - 4, rate, g.c1, g.c2);
+        var right = x + w;
+        if (m) {
+            bitmap.textColor = UI.MUTED;
+            bitmap.fontSize = Math.max(10, Math.round(h * 0.55));
+            var maxW = bitmap.measureTextWidth(maxText);
+            bitmap.drawText(maxText, right - maxW, y + Math.round(h * 0.15), maxW, h, 'left');
+            UI.drawLcd(bitmap, current, right - maxW - 3, y + Math.round((h - lcdH) / 2), lcdH,
+                g.tint, 'rgba(255, 255, 255, 0.05)', true, digits);
+        } else {
+            bitmap.outlineColor = 'rgba(0, 0, 0, 0.85)';
+            bitmap.outlineWidth = 3;
+            bitmap.fontSize = Math.max(10, h - 4);
+            bitmap.textColor = '#ffffff';
+            bitmap.drawText(g.value, right - valueW, y, valueW, h, 'right');
+        }
         bitmap.outlineColor = outlineColor;
         bitmap.outlineWidth = outlineWidth;
     }
@@ -359,6 +432,10 @@
 
     // Cantoneiras de HUD nos quatro cantos de um retangulo.
     function drawCorners(bitmap, x, y, w, h, len, color) {
+        if (UI.isDigivice && UI.isDigivice()) {
+            drawDeviceCorners(bitmap, x, y, w, h, len, color);
+            return;
+        }
         var t = 2;
         bitmap.fillRect(x, y, len, t, color);
         bitmap.fillRect(x, y, t, len, color);
@@ -368,6 +445,28 @@
         bitmap.fillRect(x, y + h - len, t, len, color);
         bitmap.fillRect(x + w - len, y + h - t, len, t, color);
         bitmap.fillRect(x + w - t, y + h - len, t, len, color);
+    }
+
+    // Estilo Digivice: diagonal cheia nos cantos de cima-esquerda e
+    // baixo-direita (acompanhando o canto cortado) e marcas curtas nos outros.
+    function drawDeviceCorners(bitmap, x, y, w, h, len, color) {
+        var ctx = bitmap._context;
+        var d = Math.max(6, Math.round(len * 0.8));
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'square';
+        ctx.beginPath();
+        ctx.moveTo(x, y + d);
+        ctx.lineTo(x + d, y);
+        ctx.moveTo(x + w, y + h - d);
+        ctx.lineTo(x + w - d, y + h);
+        ctx.stroke();
+        ctx.restore();
+        var tick = Math.max(4, Math.round(len * 0.5));
+        bitmap.fillRect(x + w - tick, y, tick, 2, color);
+        bitmap.fillRect(x, y + h - 2, tick, 2, color);
+        bitmap._setDirty();
     }
 
     // Quebra o texto em linhas que cabem em maxWidth (fonte atual do bitmap).

@@ -140,6 +140,12 @@
     }
 
     function roundRectPath(ctx, x, y, w, h, r) {
+        // Estilo Digivice (DT_DTerminal): cantos cortados no lugar das curvas.
+        var dtui = window.DTUI;
+        if (dtui && dtui.isDigivice && dtui.isDigivice()) {
+            dtui.shapePath(ctx, x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+            return;
+        }
         ctx.beginPath();
         ctx.moveTo(x + r, y);
         ctx.lineTo(x + w - r, y);
@@ -153,7 +159,28 @@
         ctx.closePath();
     }
 
+    function digivice() {
+        var dtui = window.DTUI;
+        return !!(dtui && dtui.isDigivice && dtui.isDigivice());
+    }
+
     function drawCorners(ctx, x, y, w, h, len, color) {
+        if (digivice()) {
+            // Diagonais nos cantos cortados + marcas curtas nos outros.
+            var d = Math.round(len * 0.8);
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(x, y + d); ctx.lineTo(x + d, y);
+            ctx.moveTo(x + w, y + h - d); ctx.lineTo(x + w - d, y + h);
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.fillRect(x + w - len / 2, y, len / 2, 2);
+            ctx.fillRect(x, y + h - 2, len / 2, 2);
+            ctx.restore();
+            return;
+        }
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
@@ -242,7 +269,7 @@
 
     function paintFrame(ctx, pal, t) {
         roundRectPath(ctx, 1, 1, PANEL_W - 2, PANEL_H - 2, RADIUS);
-        ctx.fillStyle = 'rgba(8, 16, 34, 0.95)';
+        ctx.fillStyle = digivice() ? 'rgba(11, 16, 21, 0.95)' : 'rgba(8, 16, 34, 0.95)';
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = pal.soft;
@@ -401,6 +428,11 @@
         grad.addColorStop(1, pal.accent);
         ctx.fillStyle = grad;
         ctx.fillRect(sx, by, seg, BAR_H);
+        if (digivice()) {
+            // Barra em blocos: frestas escuras a cada 6 px.
+            ctx.fillStyle = 'rgba(11, 16, 21, 1)';
+            for (var gx = bx + 5; gx < bx + bw; gx += 6) ctx.fillRect(gx, by, 1, BAR_H);
+        }
         ctx.restore();
 
         // Ponta brilhando.

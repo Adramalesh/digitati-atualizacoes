@@ -297,6 +297,12 @@
     }
 
     function roundRectPath(ctx, x, y, w, h, r) {
+        // Estilo Digivice (DT_DTerminal): cantos cortados no lugar das curvas.
+        var dtui = window.DTUI;
+        if (dtui && dtui.isDigivice && dtui.isDigivice()) {
+            dtui.shapePath(ctx, x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+            return;
+        }
         r = Math.max(0, Math.min(r, w / 2, h / 2));
         ctx.beginPath();
         ctx.moveTo(x + r, y);

@@ -1103,6 +1103,12 @@ var DT_UpdateSystem = DT_UpdateSystem || {};
     // Helpers de desenho
     //=========================================================================
     function roundRectPath(ctx, x, y, w, h, r) {
+        // Estilo Digivice (DT_DTerminal): cantos cortados no lugar das curvas.
+        var dtui = window.DTUI;
+        if (dtui && dtui.isDigivice && dtui.isDigivice()) {
+            dtui.shapePath(ctx, x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+            return;
+        }
         ctx.beginPath();
         ctx.moveTo(x + r, y);
         ctx.lineTo(x + w - r, y);
@@ -1117,6 +1123,12 @@ var DT_UpdateSystem = DT_UpdateSystem || {};
     }
 
     function fillRoundRect(bitmap, x, y, w, h, r, fill, stroke, lineWidth) {
+        // No Digivice, o do DTUI tambem troca a cor do painel pela de tela.
+        var dtui = window.DTUI;
+        if (dtui && dtui.isDigivice && dtui.isDigivice() && dtui.fillRoundRect) {
+            dtui.fillRoundRect(bitmap, x, y, w, h, r, fill, stroke, lineWidth);
+            return;
+        }
         var ctx = bitmap._context;
         ctx.save();
         roundRectPath(ctx, x, y, w, h, r);
@@ -1317,10 +1329,16 @@ var DT_UpdateSystem = DT_UpdateSystem || {};
             this.resetFontSettings();
             return;
         }
-        fillRoundRect(c, x, y, w, 10, 5, 'rgba(255, 255, 255, 0.12)', null);
-        if (this._progress > 0) {
-            var fillW = Math.max(10, Math.floor(w * this._progress));
-            c.gradientFillRect(x + 2, y + 2, fillW - 4, 6, '#2a7fff', ACCENT);
+        var dtui = window.DTUI;
+        if (dtui && dtui.isDigivice && dtui.isDigivice()) {
+            // Estilo Digivice: barra em blocos.
+            dtui.drawSegBar(c, x, y, w, 10, this._progress, '#2a7fff', ACCENT);
+        } else {
+            fillRoundRect(c, x, y, w, 10, 5, 'rgba(255, 255, 255, 0.12)', null);
+            if (this._progress > 0) {
+                var fillW = Math.max(10, Math.floor(w * this._progress));
+                c.gradientFillRect(x + 2, y + 2, fillW - 4, 6, '#2a7fff', ACCENT);
+            }
         }
         c.fontSize = 14;
         c.textColor = MUTED;

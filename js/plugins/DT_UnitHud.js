@@ -122,6 +122,21 @@
     // atrapalhar a leitura.
     var PANEL_BG = 'rgba(8, 16, 34, 0.94)';
 
+    // Estilo Digivice (parametro do DT_DTerminal): a HUD vira um aparelho.
+    function digivice() {
+        return !!(UI.isDigivice && UI.isDigivice());
+    }
+
+    var GRIP_W = 28;        // pegada com parafusos, a esquerda da tela
+    var LED_W = 30;         // coluna dos LEDs, a direita da tela
+    // LED aceso por situacao: verde = pode agir, ambar = agiu, vermelho =
+    // impedido ou KO.
+    var LEDS = [
+        { rgb: '110, 255, 150', on: function (s) { return !s; } },
+        { rgb: '255, 196, 64', on: function (s) { return s === 'AGIU'; } },
+        { rgb: '255, 90, 90', on: function (s) { return s === 'IMPEDIDO' || s === 'KO'; } }
+    ];
+
     var THEMES = {
         actor: {
             accent: UI.ACCENT,
@@ -368,13 +383,25 @@
         var px = EDGE;
         var py = EDGE;
         var pw = c.width - EDGE * 2;
-        UI.fillRoundRect(c, px, py, pw, panelH, 14, PANEL_BG, theme.soft, 2);
-        UI.drawCorners(c, px + 4, py + 4, pw - 8, panelH - 8, 12, theme.accent);
+        var device = digivice();
+        if (device) {
+            this.dtDrawDevice(b, theme, px, py, pw, panelH);
+            // O conteudo fica dentro da tela do aparelho.
+            px += GRIP_W;
+            pw -= GRIP_W + LED_W;
+        } else {
+            UI.fillRoundRect(c, px, py, pw, panelH, 14, PANEL_BG, theme.soft, 2);
+            UI.drawCorners(c, px + 4, py + 4, pw - 8, panelH - 8, 12, theme.accent);
+        }
 
         var fx = px + 12;
         var fy = py + Math.floor((panelH - face) / 2);
-        UI.fillRoundRect(c, fx - 2, fy - 2, face + 4, face + 4, 10, theme.tint, theme.soft, 2);
+        UI.fillRoundRect(c, fx - 2, fy - 2, face + 4, face + 4, 10, theme.tint, device ? theme.accent : theme.soft, device ? 1.5 : 2);
         this.dtDrawPortrait(b, fx, fy, face);
+        if (device) {
+            // Linhas de varredura sobre o rosto.
+            for (var ly = fy; ly < fy + face; ly += 2) c.fillRect(fx, ly, face, 1, 'rgba(0, 0, 0, 0.16)');
+        }
 
         // Colunas: identidade (centrada na altura) | corpo (HP/MP e atributos).
         var right = px + pw - 12;
@@ -385,6 +412,25 @@
 
         this._dtSignature = this.dtSignature();
         this.resetFontSettings();
+    };
+
+    // Carcaca do aparelho: casca, parafusos e pegada a esquerda, LEDs de
+    // situacao a direita e a tela de LCD no meio.
+    Hud.dtDrawDevice = function (battler, theme, px, py, pw, panelH) {
+        var c = this.contents;
+        UI.drawDeviceShell(c, px, py, pw, panelH, 12, theme.accent, theme.soft);
+        UI.drawScrew(c, px + 14, py + 17, 4.5);
+        UI.drawScrew(c, px + 14, py + panelH - 17, 4.5);
+        var rows = Math.max(0, Math.floor((panelH - 50) / 6) + 1);
+        UI.drawGrip(c, px + 9, py + Math.round((panelH - (rows - 1) * 6 - 3) / 2), 10, rows);
+        var status = unitStatus(battler);
+        var ledX = px + pw - 15;
+        var top = py + 22;
+        var step = (panelH - 44) / 2;
+        LEDS.forEach(function (led, i) {
+            UI.drawLed(c, ledX, Math.round(top + step * i), 4.5, led.rgb, led.on(status));
+        });
+        UI.drawScreen(c, px + GRIP_W, py + 5, pw - GRIP_W - LED_W, panelH - 10, 8);
     };
 
     Hud.dtDrawBody = function (battler, x, py, w) {
@@ -419,8 +465,9 @@
         var c = this.contents;
         var pills = [];
         var level = unitLevel(battler);
-        if (level) pills.push({ text: 'Nv. ' + level, fill: theme.pill, stroke: theme.accent, color: '#ffffff' });
-        var status = unitStatus(battler);
+        var device = digivice();
+        if (level && !device) pills.push({ text: 'Nv. ' + level, fill: theme.pill, stroke: theme.accent, color: '#ffffff' });
+        var status = device ? '' : unitStatus(battler);
         if (status) {
             var style = STATUS_STYLES[status];
             pills.push({ text: status, fill: style.fill, stroke: style.stroke, color: style.color });
@@ -430,12 +477,18 @@
         pills.forEach(function (pill) {
             pillsW += c.measureTextWidth(pill.text) + 20 + 6;
         });
+        var badgeW = device && level ? levelBadgeWidth(c, level) : 0;
+        if (badgeW) pillsW += badgeW + 6;
         var name = battler.name();
         var nameW = Math.max(40, w - pillsW - 4);
         fitFont(c, name, nameW, 21, 14);
         c.textColor = '#ffffff';
         c.drawText(name, x, py + 8, nameW, 30);
         var pillX = x + Math.min(c.measureTextWidth(name), nameW) + 10;
+        if (badgeW) {
+            drawLevelBadge(c, level, pillX, py + 12, badgeW, theme);
+            pillX += badgeW + 6;
+        }
         pills.forEach(function (pill) {
             pillX += UI.drawPill(c, pill.text, pillX, py + 13, 20, pill.fill, pill.stroke, pill.color, 12, false) + 6;
         });
@@ -457,6 +510,10 @@
     };
 
     Hud.dtDrawStats = function (battler, x, py, w) {
+        if (digivice()) {
+            this.dtDrawLcdStats(battler, x, py, w);
+            return;
+        }
         var c = this.contents;
         var gap = 6;
         var chipW = Math.floor((w - gap * 2) / 3);
@@ -474,6 +531,93 @@
             });
         });
     };
+
+    // Atributos numa faixa unica de LCD, com divisorias (estilo Digivice).
+    Hud.dtDrawLcdStats = function (battler, x, py, w) {
+        var c = this.contents;
+        var theme = this.dtTheme();
+        var on = lcdOnColor(theme);
+        var off = lcdOff(theme);
+        var top = py + 9;
+        var h = PANEL_H - 18;
+        var ctx = c._context;
+        ctx.save();
+        UI.chamferPath(ctx, x, top, w, h, 5);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fill();
+        ctx.strokeStyle = theme.soft;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+        var cw = w / 3;
+        var ch = h / 2;
+        c.fillRect(x + 6, Math.round(top + ch), w - 12, 1, theme.soft);
+        c.fillRect(Math.round(x + cw), top + 5, 1, h - 10, theme.soft);
+        c.fillRect(Math.round(x + cw * 2), top + 5, 1, h - 10, theme.soft);
+        STAT_ROWS.forEach(function (row, r) {
+            row.forEach(function (stat, i) {
+                var cx = Math.round(x + i * cw);
+                var cy = Math.round(top + r * ch);
+                c.fontSize = 11;
+                c.textColor = UI.MUTED;
+                c.drawText(stat.label, cx + 7, cy, cw - 14, ch);
+                drawLcdValue(c, stat.value(battler), cx + cw - 7, cy, ch, cw - 14 - c.measureTextWidth(stat.label) - 6, on, off);
+            });
+        });
+        c._setDirty();
+    };
+
+    function lcdOff(theme) {
+        var rgb = theme.palette && theme.palette.rgb ? theme.palette.rgb : null;
+        if (rgb) return 'rgba(' + rgb + ', 0.07)';
+        return theme === THEMES.enemy ? 'rgba(255, 122, 122, 0.07)' : 'rgba(79, 216, 255, 0.07)';
+    }
+
+    function lcdOnColor(theme) {
+        if (theme.palette && theme.palette.light) return theme.palette.light;
+        return theme === THEMES.enemy ? '#ffc0c0' : '#c8f3ff';
+    }
+
+    // Valor em LCD alinhado a direita (com "%" pequeno); texto que nao e
+    // numero (ex.: "-", "???") ou nao cabe vai em letra normal.
+    function drawLcdValue(c, value, right, y, h, maxW, on, off) {
+        var text = String(value);
+        var pct = /%$/.test(text);
+        var num = pct ? text.slice(0, -1) : text;
+        if (UI.isLcdText(num)) {
+            c.fontSize = 11;
+            var pctW = pct ? c.measureTextWidth('%') + 1 : 0;
+            var digits = Math.max(num.length, pct ? 2 : 3);
+            var size = 14;
+            while (size > 9 && UI.lcdWidth(new Array(digits + 1).join('8'), size) + pctW > maxW) size--;
+            if (UI.lcdWidth(num, size) + pctW <= maxW) {
+                if (pct) {
+                    c.textColor = on;
+                    c.drawText('%', right - pctW, y + 1, pctW, h, 'right');
+                }
+                UI.drawLcd(c, num, right - pctW, y + Math.round((h - size) / 2), size, on, off, true, digits);
+                return;
+            }
+        }
+        c.fontSize = 15;
+        c.textColor = on;
+        c.drawText(text, right - maxW, y, maxW, h, 'right');
+    }
+
+    // Visor do nivel: "NV" + numero em LCD.
+    function levelBadgeWidth(c, level) {
+        c.fontSize = 11;
+        return Math.ceil(c.measureTextWidth('NV')) + 18 + UI.lcdWidth(String(level), 14);
+    }
+
+    function drawLevelBadge(c, level, x, y, w, theme) {
+        var h = 21;
+        UI.fillRoundRect(c, x, y, w, h, 7, 'rgba(5, 8, 10, 0.95)', theme.soft, 1.2);
+        c.fontSize = 11;
+        c.textColor = UI.MUTED;
+        c.drawText('NV', x + 7, y + 1, w, h);
+        UI.drawLcd(c, String(level), x + w - 7, y + 4, 14, lcdOnColor(theme), lcdOff(theme), true);
+    }
 
     // Para a HUD do oponente (DT_OpponentInfo) usar as mesmas medidas.
     Window_SrpgActorCommandStatus.DT_HUD = {
