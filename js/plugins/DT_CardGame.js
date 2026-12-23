@@ -4185,8 +4185,8 @@
     Window_DTDuelMessage.prototype.autoWaitFrames = function (text) {
         var plain = stripCodes(String(text).replace(/\\TA\[\d+\]/gi, ''));
         // Mensagem so com \TA e a pausa do fim (selo do resultado).
-        if (plain === '') return 100;
-        return Math.max(40, Math.min(90, 26 + plain.length * 1.3));
+        if (plain === '') return 75;
+        return Math.max(30, Math.min(70, 20 + plain.length));
     };
 
     Window_DTDuelMessage.prototype.update = function () {
