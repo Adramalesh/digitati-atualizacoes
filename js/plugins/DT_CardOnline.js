@@ -88,7 +88,11 @@
  * jogo roda o mesmo duelo (espelhado) e no fim os dois resultados são
  * comparados.
  *
- * Os decks online ficam em save/dtOnline.json (um por arquivo de save).
+ * Nome na sala: começa com o nome do líder do save; "Mudar nome" na sala
+ * troca (até 16 letras; vazio volta ao do save).
+ *
+ * Os decks online e os nomes escolhidos ficam em save/dtOnline.json (um por
+ * arquivo de save).
  *
  * Requer TMCard, DT_CardGame, DT_CardEffects, DT_DTerminal, DT_MainMenu e
  * DT_SaveMenu acima. Coloque abaixo do DT_TitleScreen e do DT_SaveImport.
@@ -350,8 +354,11 @@
     Online.useSave = function (savefileId, info) {
         this.saveId = savefileId;
         this.owned = info.owned;
-        this.playerName = info.name;
+        this.saveName = info.name;
         var saved = loadStore();
+        // Nome escolhido na sala (por save); sem ele, o do lider do save.
+        var custom = saved.names && saved.names[String(savefileId)];
+        this.playerName = cleanName(custom, info.name);
         var deck = saved.decks && saved.decks[String(savefileId)];
         this.deck = this.sanitizeDeck(deck || { cards: [], item: 0 });
         updateStore(function (store) {
@@ -376,6 +383,19 @@
         updateStore(function (store) {
             store.decks = store.decks || {};
             store.decks[id] = { cards: deck.cards.slice(), item: deck.item };
+        });
+    };
+
+    // Nome que aparece para o outro jogador. Vazio volta ao nome do save.
+    Online.setPlayerName = function (text) {
+        var id = String(this.saveId);
+        var name = cleanName(text, this.saveName || 'Jogador');
+        this.playerName = name;
+        var custom = name !== this.saveName ? name : null;
+        updateStore(function (store) {
+            store.names = store.names || {};
+            if (custom) store.names[id] = custom;
+            else delete store.names[id];
         });
     };
 
@@ -1349,7 +1369,7 @@
         return !!this._input;
     };
 
-    Window_DTOnlineAsk.prototype.start = function (title, hint, value, callback) {
+    Window_DTOnlineAsk.prototype.start = function (title, hint, value, callback, maxLength) {
         this._title = title;
         this._hint = hint;
         this._callback = callback;
@@ -1357,6 +1377,7 @@
         this.refresh();
         var input = document.createElement('input');
         input.type = 'text';
+        if (maxLength) input.maxLength = maxLength;
         input.value = value || '';
         input.spellcheck = false;
         input.autocomplete = 'off';
@@ -1861,12 +1882,13 @@
 
     Scene_DTOnlineLobby.prototype.createDTWindows = function () {
         var L = this._dtLayout;
-        var cmdH = 5 * 44 + 20;
+        var cmdH = 6 * 44 + 20;
         var cr = skinRect({ x: L.left.x, y: L.left.y, w: L.left.w, h: cmdH });
         this._commandWindow = new Window_DTOnlineCommand(cr.x, cr.y, cr.w, cr.h, false);
         this._commandWindow.setHandler('edit', this.onEdit.bind(this));
         this._commandWindow.setHandler('host', this.onHost.bind(this));
         this._commandWindow.setHandler('join', this.onJoin.bind(this));
+        this._commandWindow.setHandler('name', this.onName.bind(this));
         this._commandWindow.setHandler('save', this.onChangeSave.bind(this));
         this._commandWindow.setHandler('stop', this.onStop.bind(this));
         this._commandWindow.setHandler('exit', this.onExit.bind(this));
@@ -1900,6 +1922,7 @@
                 { name: 'Editar deck online', symbol: 'edit' },
                 { name: 'Criar sala', symbol: 'host', enabled: ready && Online.isAvailable() },
                 { name: 'Entrar numa sala', symbol: 'join', enabled: ready && Online.isAvailable() },
+                { name: 'Mudar nome', symbol: 'name' },
                 { name: 'Trocar de save', symbol: 'save' },
                 { name: 'Voltar ao título', symbol: 'exit' }
             ];
@@ -1937,6 +1960,7 @@
         var scene = this;
         this._commandWindow.deactivate();
         var last = loadStore().lastAddress || '';
+        this._askMode = 'join';
         this._askWindow.start('Entrar numa sala', 'IP de quem criou a sala (ex.: 26.12.34.56). Porta ' + PORT + '.', last, function (ok, value) {
             if (ok && String(value).trim()) {
                 Online.join(value);
@@ -1946,6 +1970,23 @@
             scene.refreshCommands();
             scene._commandWindow.activate();
         });
+    };
+
+    Scene_DTOnlineLobby.prototype.onName = function () {
+        var scene = this;
+        this._commandWindow.deactivate();
+        this._askMode = 'name';
+        var hint = 'Até 16 letras. Vazio volta ao nome do save (' + (Online.saveName || 'Jogador') + ').';
+        this._askWindow.start('Seu nome na sala', hint, Online.playerName, function (ok, value) {
+            if (ok) {
+                Online.setPlayerName(value);
+                SoundManager.playOk();
+            } else {
+                SoundManager.playCancel();
+            }
+            scene.refreshCommands();
+            scene._commandWindow.activate();
+        }, 16);
     };
 
     Scene_DTOnlineLobby.prototype.onStop = function () {
@@ -1994,7 +2035,10 @@
     };
 
     Scene_DTOnlineLobby.prototype.dtHint = function () {
-        if (this._askWindow.isAsking()) return 'Digite o IP      Enter: conectar      Esc: cancelar';
+        if (this._askWindow.isAsking()) {
+            if (this._askMode === 'name') return 'Digite o nome      Enter: salvar      Esc: cancelar';
+            return 'Digite o IP      Enter: conectar      Esc: cancelar';
+        }
         if (Online.status === 'hosting') return 'Aguardando o outro jogador entrar      Cancelar: fechar a sala';
         if (Online.status === 'connecting') return 'Conectando...      Cancelar: desistir';
         return 'Cima / Baixo: escolher      Confirmar: selecionar      Cancelar: voltar ao título';

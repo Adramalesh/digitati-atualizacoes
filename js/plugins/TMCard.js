@@ -1554,7 +1554,9 @@ ImageManager.loadpar = function(filename) {
                 break;
             case 45: // deal damage equal to HP (O : half HP / 1 : full HP)
                 if (param === 0){
-                    var tempv = (user.hp / 2) - 1;
+                    // Inteiro e nunca negativo: com HP impar o dano saia
+                    // quebrado (x.5) e o contador de HP ficava oscilando.
+                    var tempv = Math.max(Math.floor(user.hp / 2) - 1, 0);
                     message = userCardName + ' sacrifices ' + tempv;
                     target.gainHp(-tempv);
                     user.gainHp(-tempv);

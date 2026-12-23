@@ -3547,7 +3547,10 @@
         if (this._hp !== t.hp && ++this._step >= 2) {
             this._step = 0;
             var diff = t.hp - this._hp;
-            this._hp += (diff > 0 ? 1 : -1) * Math.max(1, Math.floor(Math.abs(diff) / 4));
+            // Diferenca menor que 1 (HP quebrado) vai direto ao alvo; senao
+            // o passo de 1 passava do ponto e o numero oscilava sem parar.
+            if (Math.abs(diff) < 1) this._hp = t.hp;
+            else this._hp += (diff > 0 ? 1 : -1) * Math.max(1, Math.floor(Math.abs(diff) / 4));
         }
         var b = DTCardGame.battle;
         var maxAtk = b ? b.maxAtk : TM.MaxAtk;
@@ -4185,8 +4188,8 @@
     Window_DTDuelMessage.prototype.autoWaitFrames = function (text) {
         var plain = stripCodes(String(text).replace(/\\TA\[\d+\]/gi, ''));
         // Mensagem so com \TA e a pausa do fim (selo do resultado).
-        if (plain === '') return 75;
-        return Math.max(30, Math.min(70, 20 + plain.length));
+        if (plain === '') return 38;
+        return Math.max(15, Math.min(35, Math.round(10 + plain.length / 2)));
     };
 
     Window_DTDuelMessage.prototype.update = function () {
