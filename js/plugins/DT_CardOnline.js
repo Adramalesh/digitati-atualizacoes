@@ -30,6 +30,14 @@
  * @desc Cartas compradas do deck no começo de cada duelo.
  * @default 4
  *
+ * @param Swap Limit
+ * @text Cartas trocáveis
+ * @type number
+ * @min 1
+ * @max 6
+ * @desc Quantas cartas da mão podem ser trocadas (uma vez por duelo).
+ * @default 2
+ *
  * @param Team Cost
  * @text Pontos do time
  * @type number
@@ -61,11 +69,14 @@
  *
  * Regras:
  *  - Deck online: 8 Digimon diferentes + 1 carta de item opcional (sem cópias).
- *  - No duelo, compra 4 Digimon. Pode trocar quantas quiser, uma vez.
+ *  - No duelo, compra 4 Digimon. Pode trocar até 2 delas, uma vez.
  *  - Time: até 3 Digimon, na ordem escolhida, + a carta de item (se houver),
  *    que está sempre disponível. O item conta nos 15 pontos. Time incompleto vale.
  *  - Os dois montam o time sem ver o do outro; depois o duelo é o mesmo do
- *    jogo (automático).
+ *    jogo, ao vivo: as mensagens passam sozinhas, sem apertar nada.
+ *  - Montando o time: Confirmar numa carta põe/tira do time; Baixo leva a
+ *    "Trocar cartas" / "Confirmar"; Cima ou Cancelar volta às cartas. Com o
+ *    time completo, o cursor vai sozinho para "Confirmar".
  *
  * Conexão: um jogador cria a sala e passa o IP (o do Radmin VPN começa com
  * 26.); o outro escolhe "Entrar numa sala" e digita esse IP. Na primeira vez
@@ -110,6 +121,7 @@
     var PORT = paramNumber('Port', 7790);
     var DECK_SIZE = paramNumber('Digimon Slots', 8);
     var HAND_SIZE = paramNumber('Hand Size', 4);
+    var SWAP_MAX = paramNumber('Swap Limit', 2);
     var TEAM_COST = paramNumber('Team Cost', 15);
     var TEAM_SIZE = 3;
     var COMMAND_NAME = paramText('Command Name', 'Duelo Online');
@@ -706,14 +718,17 @@
         return '';
     };
 
+    // Marca/desmarca para trocar. Retorna '' se deu certo, ou o motivo.
     Online.toggleMark = function (id) {
         var m = this.match;
         var index = m.marks.indexOf(id);
         if (index >= 0) {
             m.marks.splice(index, 1);
-        } else {
-            m.marks.push(id);
+            return '';
         }
+        if (m.marks.length >= SWAP_MAX) return 'Só dá para trocar ' + SWAP_MAX + (SWAP_MAX === 1 ? ' carta.' : ' cartas.');
+        m.marks.push(id);
+        return '';
     };
 
     // Troca as marcadas: primeiro as cartas ainda nao vistas do deck; se
@@ -885,6 +900,9 @@
         var first = c > 0 ? true : c < 0 ? false : hostFirst === isHost;
         battle._turn = first;
         battle._firstAttack = first;
+        // Mensagens passam sozinhas (DT_CardGame): os dois assistem ao vivo,
+        // no mesmo ritmo, sem apertar nada.
+        battle._dtAutoMessages = true;
         installDuelRandom(battle, seed);
     }
 
@@ -1201,9 +1219,11 @@
         var enabled = this.isCommandEnabled(index);
         var symbol = this.commandSymbol(index);
         var name = this.commandName(index);
+        // "Confirmar time" disponivel fica marcado mesmo com o foco na mao.
+        var ready = enabled && symbol === 'confirm';
         UI.fillRoundRect(c, rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4, 10,
-            selected ? CHIP_FILL_ON : CHIP_FILL, selected ? UI.ACCENT_SOFT : CHIP_STROKE, 1.5);
-        c.paintOpacity = enabled && this.active ? 255 : 120;
+            selected ? CHIP_FILL_ON : CHIP_FILL, selected ? UI.ACCENT_SOFT : ready ? GOOD : CHIP_STROKE, ready && !selected ? 2 : 1.5);
+        c.paintOpacity = enabled && (this.active || ready) ? 255 : 120;
         var exit = symbol === 'exit' || symbol === 'leave';
         fitFont(c, name, rect.width - (exit ? 50 : 24), 16, 12);
         c.textColor = selected ? '#ffffff' : '#d8e4f0';
@@ -1224,9 +1244,38 @@
         this.resetFontSettings();
     };
 
+    // Ativada no meio do update de outra janela, a lista leria a mesma tecla
+    // no mesmo frame (ex.: o Cancelar da mao ativava os comandos e eles
+    // voltavam para a mao na hora). Por isso ela so responde no frame seguinte.
     Window_DTOnlineCommand.prototype.activate = function () {
         Window_Command.prototype.activate.call(this);
+        this._dtActivatedAt = Graphics.frameCount;
         this.refresh();
+    };
+
+    // Espera soltar o Confirmar (foco que pula sozinho para os comandos).
+    Window_DTOnlineCommand.prototype.waitRelease = function () {
+        this._dtWaitRelease = true;
+    };
+
+    Window_DTOnlineCommand.prototype.processHandling = function () {
+        if (this._dtActivatedAt === Graphics.frameCount) return;
+        if (this._dtWaitRelease) {
+            if (Input.isPressed('ok') || TouchInput.isPressed()) return;
+            this._dtWaitRelease = false;
+        }
+        Window_Command.prototype.processHandling.call(this);
+    };
+
+    // Em linha: Cima devolve o controle (handler 'up'), se houver.
+    Window_DTOnlineCommand.prototype.processCursorMove = function () {
+        if (this._horizontal && this.isOpenAndActive() && this._dtActivatedAt !== Graphics.frameCount &&
+            Input.isTriggered('up') && this.isHandled('up')) {
+            SoundManager.playCursor();
+            this.callHandler('up');
+            return;
+        }
+        Window_Command.prototype.processCursorMove.call(this);
     };
 
     Window_DTOnlineCommand.prototype.deactivate = function () {
@@ -1462,6 +1511,27 @@
 
     Window_DTOnlineHand.prototype.item = function () {
         return this.hand()[this.index()] || 0;
+    };
+
+    Window_DTOnlineHand.prototype.activate = function () {
+        Window_Selectable.prototype.activate.call(this);
+        this._dtActivatedAt = Graphics.frameCount;
+    };
+
+    Window_DTOnlineHand.prototype.processHandling = function () {
+        if (this._dtActivatedAt === Graphics.frameCount) return;
+        Window_Selectable.prototype.processHandling.call(this);
+    };
+
+    // Baixo leva aos comandos (Trocar cartas / Confirmar time).
+    Window_DTOnlineHand.prototype.processCursorMove = function () {
+        if (this.isOpenAndActive() && this._dtActivatedAt !== Graphics.frameCount &&
+            Input.isTriggered('down') && this.isHandled('down')) {
+            SoundManager.playCursor();
+            this.callHandler('down');
+            return;
+        }
+        Window_Selectable.prototype.processCursorMove.call(this);
     };
 
     Window_DTOnlineHand.prototype.refresh = function () {
@@ -1957,7 +2027,7 @@
         y += 24;
         var lines = [
             'Deck: ' + DECK_SIZE + ' Digimons diferentes + item (opcional).',
-            'Você compra ' + HAND_SIZE + ' e pode trocar quantas quiser, uma vez.',
+            'Você compra ' + HAND_SIZE + ' e pode trocar até ' + SWAP_MAX + (SWAP_MAX === 1 ? ' carta' : ' delas') + ', uma vez.',
             'Time: até ' + TEAM_SIZE + ' Digimons, na ordem que escolher, e o item.',
             'Limite de ' + TEAM_COST + ' pontos (o item conta).',
             'Sem recompensa: o save não muda.'
@@ -2124,6 +2194,17 @@
             this.popScene();
         };
         slots.setHandler('cancel', scene.onSlotCancel.bind(scene));
+        // Ha um so deck e o nome e fixo: a lista de decks (escondida) nao
+        // pode receber o Confirmar das posicoes e abrir o popup
+        // "Editar cartas / Renomear" por cima da escolha das cartas.
+        scene.onDeckCommand = function () {
+            this.onDeckOk();
+        };
+        scene.onCommandCancel = function () {
+            this.closeDeckCommand();
+            this._slotWindow.activate();
+        };
+        scene._deckWindow.deactivate();
         // 8 posicoes nao cabem com a face de 64 px: a face encolhe.
         slots.drawItem = function (index) {
             var rect = this.itemRect(index);
@@ -2217,6 +2298,7 @@
         this._handWindow = new Window_DTOnlineHand(hr.x, hr.y, hr.w, hr.h);
         this._handWindow.setHandler('ok', this.onHandOk.bind(this));
         this._handWindow.setHandler('cancel', this.onHandCancel.bind(this));
+        this._handWindow.setHandler('down', this.onHandDown.bind(this));
         this.addWindow(this._handWindow);
         addSlide(this, this._handWindow, -40, 6);
 
@@ -2241,6 +2323,7 @@
         this._commandWindow.setHandler('rematch', this.onRematch.bind(this));
         this._commandWindow.setHandler('leave', this.onLeave.bind(this));
         this._commandWindow.setHandler('cancel', this.onCommandCancel.bind(this));
+        this._commandWindow.setHandler('up', this.onCommandCancel.bind(this));
         this._commandWindow.deactivate();
         this.addWindow(this._commandWindow);
         addSlide(this, this._commandWindow, -40, 8);
@@ -2284,13 +2367,13 @@
             commands = [{ name: 'Voltar à sala', symbol: 'leave' }];
         } else if (phase === 'mulligan') {
             commands = [
-                { name: 'Trocar marcadas (' + m.marks.length + ')', symbol: 'swap', enabled: m.marks.length > 0 },
+                { name: 'Trocar marcadas (' + m.marks.length + '/' + SWAP_MAX + ')', symbol: 'swap', enabled: m.marks.length > 0 },
                 { name: 'Cancelar troca', symbol: 'swapCancel' }
             ];
         } else if (phase === 'draft') {
             commands = [
                 { name: m.mulliganUsed ? 'Troca usada' : 'Trocar cartas', symbol: 'mulligan', enabled: !m.mulliganUsed },
-                { name: 'Confirmar time', symbol: 'confirm', enabled: m.team.length > 0 },
+                { name: 'Confirmar (' + m.team.length + '/' + TEAM_SIZE + ')', symbol: 'confirm', enabled: m.team.length > 0 },
                 { name: 'Sair da sala', symbol: 'leave' }
             ];
         } else {
@@ -2359,13 +2442,27 @@
         var id = this._handWindow.item();
         if (!id) return;
         if (m.mulligan) {
-            Online.toggleMark(id);
+            var why = Online.toggleMark(id);
+            if (why) {
+                this.flash(why);
+                this._handWindow.activate();
+                this.refreshAll();
+                return;
+            }
         } else {
+            var before = m.team.length;
             var reason = Online.toggleTeam(id);
             if (reason) {
                 this.flash(reason);
                 this._handWindow.activate();
                 this.refreshAll();
+                return;
+            }
+            // Time completo: o cursor vai direto para "Confirmar time".
+            if (m.team.length === TEAM_SIZE && before < TEAM_SIZE) {
+                this._flash = null;
+                this.focusCommands('confirm');
+                this._commandWindow.waitRelease();
                 return;
             }
         }
@@ -2374,10 +2471,39 @@
         this.refreshAll();
     };
 
+    // Foco nos comandos, com o cursor no comando indicado (se disponivel).
+    Scene_DTOnlineMatch.prototype.focusCommands = function (symbol) {
+        var hand = this._handWindow;
+        var cmd = this._commandWindow;
+        hand.deactivate();
+        hand.refresh();
+        cmd.activate();
+        this.refreshAll();
+        var index = cmd.findSymbol(symbol);
+        if (index >= 0 && cmd.isCommandEnabled(index)) cmd.select(index);
+    };
+
+    Scene_DTOnlineMatch.prototype.preferredCommand = function () {
+        var m = this._match;
+        if (this.phase() === 'mulligan') return m.marks.length > 0 ? 'swap' : 'swapCancel';
+        return m.team.length > 0 ? 'confirm' : m.mulliganUsed ? 'confirm' : 'mulligan';
+    };
+
+    Scene_DTOnlineMatch.prototype.onHandDown = function () {
+        this.focusCommands(this.preferredCommand());
+    };
+
+    // Cancelar na mao: no modo troca, desiste da troca; senao vai aos comandos.
     Scene_DTOnlineMatch.prototype.onHandCancel = function () {
-        this._handWindow.deactivate();
-        this._handWindow.refresh();
-        this._commandWindow.activate();
+        if (this._match && this._match.mulligan) {
+            this._match.mulligan = false;
+            this._match.marks = [];
+            this.refreshAll();
+            this._handWindow.activate();
+            this._handWindow.refresh();
+            return;
+        }
+        this.focusCommands(this.preferredCommand());
     };
 
     Scene_DTOnlineMatch.prototype.onCommandCancel = function () {
@@ -2458,17 +2584,39 @@
             SoundManager.playOk();
         }
         if (m.phase === 'reveal') {
+            // Sem pular: os dois jogos comecam o duelo juntos (ao vivo).
             this._revealFrame++;
-            var skip = this._revealFrame > 40 && (Input.isTriggered('ok') || TouchInput.isTriggered());
             if (this.isLost()) {
                 m.phase = 'wait';
-            } else if (this._revealFrame >= REVEAL_FRAMES || skip) {
+            } else if (this._revealFrame >= REVEAL_FRAMES) {
                 startDuel();
                 return;
             }
         }
+        this.updateTouchFocus();
         this.refreshAll();
         this.updateDetail();
+    };
+
+    // Clique na outra janela (mao ou comandos) passa o foco para ela e
+    // seleciona o que foi clicado; o clique seguinte confirma.
+    Scene_DTOnlineMatch.prototype.updateTouchFocus = function () {
+        if (!TouchInput.isTriggered()) return;
+        var phase = this.phase();
+        if ((phase !== 'draft' && phase !== 'mulligan') || this.isLost()) return;
+        var hand = this._handWindow;
+        var cmd = this._commandWindow;
+        var from = hand.active ? hand : cmd.active ? cmd : null;
+        var to = from === hand ? cmd : from === cmd ? hand : null;
+        if (!to || !to.visible) return;
+        var index = to.hitTest(to.canvasToLocalX(TouchInput.x), to.canvasToLocalY(TouchInput.y));
+        if (index < 0) return;
+        from.deactivate();
+        if (from.refresh) from.refresh();
+        to.activate();
+        to.select(index);
+        if (to.refresh) to.refresh();
+        SoundManager.playCursor();
     };
 
     Scene_DTOnlineMatch.prototype.updateDetail = function () {
@@ -2487,13 +2635,13 @@
         var phase = this.phase();
         if (this.isLost() && phase !== 'result') return 'Confirmar: voltar à sala';
         if (this._commandWindow.active) {
-            if (phase === 'draft' || phase === 'mulligan') return 'Esq. / Dir.: escolher      Confirmar: selecionar      Cancelar: voltar às cartas';
+            if (phase === 'draft' || phase === 'mulligan') return 'Esq. / Dir.: escolher      Confirmar: selecionar      Cima / Cancelar: voltar às cartas';
             return 'Esq. / Dir.: escolher      Confirmar: selecionar';
         }
         switch (phase) {
-        case 'mulligan': return 'Esq. / Dir.: carta      Confirmar: marcar para trocar      Cancelar: comandos';
-        case 'draft': return 'Esq. / Dir.: carta      Confirmar: pôr / tirar do time      Cancelar: comandos';
-        case 'reveal': return 'Confirmar: começar o duelo';
+        case 'mulligan': return 'Confirmar: marcar / desmarcar      Baixo: trocar marcadas      Cancelar: desistir da troca';
+        case 'draft': return 'Confirmar: pôr / tirar do time      Baixo: Confirmar / Trocar cartas';
+        case 'reveal': return 'O duelo começa em instantes...';
         }
         return '';
     };
@@ -2551,11 +2699,15 @@
             text = 'Time confirmado. Aguardando ' + Online.peerName() + '.';
             color = UI.ACCENT;
         } else if (m.mulligan) {
-            text = 'Marque as cartas que quer trocar.';
+            text = 'Marque até ' + SWAP_MAX + ' e desça em "Trocar marcadas".';
+            color = UI.POWER;
         } else if (m.team.length === 0) {
-            text = 'Escolha até ' + TEAM_SIZE + ', na ordem de entrada.';
+            text = 'Confirmar numa carta põe ela no time (até ' + TEAM_SIZE + ', em ordem).';
+        } else if (m.team.length >= TEAM_SIZE) {
+            text = 'Time completo! Desça e confirme.';
+            color = GOOD;
         } else {
-            text = m.mulliganUsed ? 'Troca já usada.' : 'Troca disponível (1 vez).';
+            text = 'Ponha mais ou desça e confirme.';
         }
         c.fontSize = 12;
         c.textColor = color;

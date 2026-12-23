@@ -2966,6 +2966,9 @@
         },
 
         onDeckOk: function () {
+            // A lista de decks some no modo cartas: nao pode continuar
+            // ativa, senao o Confirmar abre o "Editar cartas / Renomear".
+            this._deckWindow.deactivate();
             this._slotWindow.setDeckId(this._deckWindow.index());
             this._slotWindow.refresh();
             this._slotWindow.select(0);
@@ -4172,10 +4175,33 @@
         this.addChild(this._prompt);
     };
 
+    // Duelo "ao vivo" (ex.: DT_CardOnline marca battle._dtAutoMessages): as
+    // mensagens passam sozinhas, no mesmo ritmo nos dois jogos.
+    Window_DTDuelMessage.prototype.isAutoMode = function () {
+        var b = DTCardGame.battle;
+        return !!(b && b._dtAutoMessages);
+    };
+
+    Window_DTDuelMessage.prototype.autoWaitFrames = function (text) {
+        var plain = stripCodes(String(text).replace(/\\TA\[\d+\]/gi, ''));
+        // Mensagem so com \TA e a pausa do fim (selo do resultado).
+        if (plain === '') return 150;
+        return Math.max(60, Math.min(140, 40 + plain.length * 2));
+    };
+
     Window_DTDuelMessage.prototype.update = function () {
         Window_Base.prototype.update.call(this);
+        var auto = this.isAutoMode();
+        if (auto !== this._autoShown) {
+            this._autoShown = auto;
+            this.refresh();
+        }
         if (this._waitFlag) {
-            if (Input.isRepeated('ok') || TouchInput.isRepeated()) this._waitFlag = false;
+            if (auto) {
+                if (--this._autoWait <= 0) this._waitFlag = false;
+            } else if (Input.isRepeated('ok') || TouchInput.isRepeated()) {
+                this._waitFlag = false;
+            }
         } else {
             var b = DTCardGame.battle;
             if (b) {
@@ -4186,12 +4212,13 @@
                 if (message) {
                     this.pushMessage(message);
                     this._waitFlag = true;
+                    this._autoWait = this.autoWaitFrames(message);
                 }
             }
         }
         var bob = Math.round((Math.sin(Graphics.frameCount / 6) + 1) * 1.5);
         this._prompt.y = this.height - 28 + bob;
-        this._prompt.opacity = this._waitFlag ? 255 : 0;
+        this._prompt.opacity = this._waitFlag && !auto ? 255 : 0;
     };
 
     // \TA[n] (RS_MessageAlign) sai daqui: o painel ja centraliza, e assim
@@ -4269,6 +4296,15 @@
         if (lines.length > 0) c.fillRect(60, 60, c.width - 120, 1, 'rgba(255, 255, 255, 0.10)');
         var y = lines.length > 0 ? 66 : Math.round((c.height - 40) / 2);
         if (this._current) this.drawColored(this._current, 0, y, c.width, 40, 22);
+        if (this._autoShown) {
+            c.fontSize = 12;
+            var tag = 'AO VIVO';
+            var tw = c.measureTextWidth(tag) + 22;
+            UI.fillRoundRect(c, 14, 10, tw, 20, 10, 'rgba(255, 90, 90, 0.18)', UI.POWER || '#ff5a5a', 1.5);
+            c.fillRect(22, 18, 5, 5, UI.POWER || '#ff5a5a');
+            c.textColor = '#ffffff';
+            c.drawText(tag, 30, 10, tw - 16, 20, 'left');
+        }
         this.resetFontSettings();
     };
 
